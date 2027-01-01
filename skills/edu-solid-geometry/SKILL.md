@@ -7,7 +7,7 @@ description: >-
   二面角、异面直线夹角、点到平面距离、体积等题型，统一用"建系+向量法"，并由 sympy 精确
   计算驱动（答案、3D 坐标、步骤数值同源一致）。其他 agent 也可调用本技能生成此类网页。
   触发词：立体几何, 线面角, 二面角, 异面直线, 点到平面距离, 正四棱锥, 正方体求角, 解这道几何题,
-  随机出一道立体几何题, 这张图里的立体几何题; solid geometry, line-plane angle, dihedral angle,
+  随机出一道立体几何题, 这张图里的立体几何题; 공간도형, 이면각, 삼수선의 정리, 정사영, 직선과 평면이 이루는 각, 입체도형 문제 풀이, 정육면체 문제; solid geometry, line-plane angle, dihedral angle,
   angle between skew lines, distance to plane, interactive geometry solution page.
 ---
 
@@ -101,6 +101,17 @@ python3 <技能目录>/scripts/generate.py random 7 ./random.html   # 不给路�
 ### 第 5 步：交付
 成品写在**用户当前工作目录（cwd）**，命名形如 `solution-<题目简述>.html`，把（cwd 下的）路径告诉用户，可直接浏览器打开。
 交付前确认：**(1)** 成品在 cwd、不在技能目录；**(2)** 没有遗留任何由本次预览开启的本地服务/端口。
+
+## 한국어 강의 만들기
+
+사용자가 한국어로 요청하면 `lesson.language` 를 `"ko"` 로 둔다. 버튼, 안내, 글꼴, 줄바꿈이 한국어로 바뀌므로 `lesson.ui` 는 쓰지 않아도 된다.
+`examples/ko-cube-dihedral/build.py` 가 완성된 본보기다.
+
+- **풀이 방법:** 학년과 교육과정에 맞춘다. 고등학교 「기하」의 공간도형은 삼수선의 정리, 정사영, 직각삼각형으로 풀고, 법벡터는 검산에 쓴다. 공간벡터를 배운 학습자이거나 사용자가 원할 때만 벡터로 푼다.
+- **표기:** 정육면체는 `ABCD-EFGH`(A 아래가 E), 선분의 길이는 `\overline{AB}`, 넓이는 `\triangle ABC`, 용어는 교선·이면각의 크기·수선의 발·정사영을 쓴다.
+- **문장:** 본문은 "~합니다", 문제는 "~를 구하시오"로 쓴다. 수식 뒤 조사는 읽는 소리에 맞춘다 (`$FH$에`, `$M$은`, `$2$이고`). 한글은 `$…$` 밖에 쓴다.
+- **검산:** 서로 다른 방법의 답이 같은지 `assert` 로 확인한 뒤에만 HTML을 만든다.
+- **카메라:** 단계마다 그 단계의 핵심 도형이 선처럼 겹쳐 보이지 않는지 화면으로 확인한다.
 
 ## 扩展
 - **加题型**：在 `geometry_kernel.py` 加求解函数（见 conventions 配方表），在 `generate.py` 加一个 `build_*`。

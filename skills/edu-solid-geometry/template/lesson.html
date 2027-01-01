@@ -496,6 +496,16 @@
             .readout-panel { left: 14px; bottom: 14px; font-size: 12px; min-width: 150px; }
         }
 
+        .readout-slider { width: 100%; margin: 8px 0 2px; accent-color: var(--accent); cursor: pointer; }
+        .angle-label { color: var(--accent); font-size: 16px; font-style: italic; font-family: 'Times New Roman', serif; }
+
+        /* 한국어: 글꼴과 어절 단위 줄바꿈 */
+        html:lang(ko) body { font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif; }
+        html:lang(ko) h1, html:lang(ko) .answer-card, html:lang(ko) .step-title, html:lang(ko) .step-content { word-break: keep-all; overflow-wrap: break-word; }
+        html:lang(ko) .step-content li { overflow: visible; }
+        html:lang(ko) .step-content ul { padding-left: 22px; }
+        .nobr { white-space: nowrap; }
+
         /* 响应式 */
         @media (max-width: 768px) {
             body {
@@ -554,6 +564,20 @@
                 right: 14px;
                 max-width: calc(100% - 28px);
             }
+        }
+
+        /* 좁은 화면: 문제와 풀이를 한 번에 스크롤하고, 실시간 값은 풀이 카드 안에 둔다 */
+        @media (max-width: 768px) {
+            .tip-bubble { display: none; }
+            .content-wrapper { display: block; overflow-y: auto; }
+            .lesson-header { margin-bottom: 10px; }
+            .solution-card { display: block; overflow: visible; }
+            .solution-card .step-badge { margin-bottom: 10px; }
+            #step-container { overflow: visible; padding-right: 0; }
+            .readout-panel { position: static; margin-bottom: 12px; padding: 10px 12px; box-shadow: none; border: 1px solid var(--border); }
+            #readout-body { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+            .readout-title { grid-column: 1 / -1; margin-bottom: 2px; }
+            .readout-row { padding: 1px 0; gap: 6px; }
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -677,9 +701,36 @@
             previousAriaTemplate: "返回步骤 {step}",
             firstStepAria: "已经是第一步",
             measureToggleOn: "长度标注：开",
-            measureToggleOff: "长度标注：关"
+            measureToggleOff: "长度标注：关",
+            dragTemplate: "拖动点 {point} 探索",
+            dragStandard: "题目设定位",
+            sliderAria: "点 {point} 的位置"
         };
-        const ui = { ...defaultUI, ...(lesson.ui || {}) };
+        const koreanUI = {
+            skipToSteps: "풀이 단계로 건너뛰기",
+            sidebarLabel: "공간도형 풀이 단계",
+            answerCardLabel: "정답",
+            answerTitle: "정답",
+            solutionCardLabel: "풀이 단계",
+            sceneLabel: "공간도형 3D 모형",
+            interactionTip: "드래그: 회전 · 휠: 확대/축소 · 오른쪽 버튼 드래그: 이동",
+            previous: "이전",
+            next: "다음",
+            finish: "처음부터 다시",
+            finishRestarts: true,
+            stepTemplate: "{current} / {total} 단계",
+            finishAria: "첫 단계로 돌아가기",
+            nextAriaTemplate: "{step}단계로 이동",
+            previousAriaTemplate: "{step}단계로 돌아가기",
+            firstStepAria: "첫 단계입니다",
+            measureToggleOn: "길이 표시: 켬",
+            measureToggleOff: "길이 표시: 끔",
+            dragTemplate: "점 {point} 움직여 보기",
+            dragStandard: "문제의 위치",
+            sliderAria: "점 {point}의 위치"
+        };
+        const isKorean = /^ko/i.test(lesson.language || '');
+        const ui = { ...defaultUI, ...(isKorean ? koreanUI : {}), ...(lesson.ui || {}) };
 
         // 颜色板（数据里以语义名引用）
         const COLORS = {
@@ -710,6 +761,7 @@
             ...(model.target || [0, 0.45, 0])
         );
         let targetCameraPosition = null;
+        let syncDraggable = null; // 단계가 바뀔 때 동점 상태를 맞춘다
 
         function initializeLessonText() {
             document.documentElement.lang = lesson.language || 'zh-CN';
@@ -927,7 +979,7 @@
             return createTubeSegment(p1, p2, radius, material);
         }
 
-        function makePlane(points) {
+        function makePlane(points, color = COLORS.plane) {
             const geo = new THREE.BufferGeometry();
             const flat = [];
             points.forEach((p) => { flat.push(p.x, p.y, p.z); });
@@ -938,10 +990,11 @@
                 geo.setIndex([0, 1, 2, 0, 2, 3]);
             }
             const mat = new THREE.MeshBasicMaterial({
-                color: COLORS.plane,
+                color,
                 side: THREE.DoubleSide,
                 transparent: true,
-                opacity: 0.2
+                opacity: 0.2,
+                depthWrite: false
             });
             return new THREE.Mesh(geo, mat);
         }
@@ -1008,7 +1061,7 @@
                     if (obj.isGroup) obj.children.forEach(setNoDepth); else setNoDepth(obj);
                 }
             } else if (el.type === 'plane') {
-                obj = makePlane((el.pts || []).map((p) => pt(p)));
+                obj = makePlane((el.pts || []).map((p) => pt(p)), colorOf(el.color, COLORS.plane));
             } else if (el.type === 'arrow') {
                 const dir = v3(el.dir).normalize();
                 const origin = pt(el.origin);
@@ -1031,6 +1084,42 @@
                 group.add(solid); group.add(wire);
                 group.position.copy(center);
                 obj = group;
+            } else if (el.type === 'right_angle') {
+                // 직각 표시: vertex 에서 a, b 방향으로 작은 ㄱ자
+                const o = pt(el.vertex), k = el.size || 0.2;
+                const u = pt(el.a).sub(o).normalize().multiplyScalar(k);
+                const w = pt(el.b).sub(o).normalize().multiplyScalar(k);
+                const corner = o.clone().add(u).add(w);
+                const mat = new THREE.MeshBasicMaterial({ color: colorOf(el.color, COLORS.normal), depthTest: false });
+                obj = new THREE.Group();
+                [[o.clone().add(u), corner], [corner, o.clone().add(w)]].forEach(([p, q]) => {
+                    const seg = createTubeSegment(p, q, 0.01, mat);
+                    seg.renderOrder = 2;
+                    obj.add(seg);
+                });
+            } else if (el.type === 'angle' || el.type === 'angle_label') {
+                // 각 표시: vertex 에서 a 쪽부터 b 쪽까지의 호. 글자는 angle_label 로 따로 둔다
+                const o = pt(el.vertex), r = el.radius || 0.5;
+                const u = pt(el.a).sub(o).normalize(), w = pt(el.b).sub(o).normalize();
+                const ang = u.angleTo(w);
+                const side = w.clone().sub(u.clone().multiplyScalar(u.dot(w))).normalize();
+                const at = (t, k) => o.clone().add(u.clone().multiplyScalar(Math.cos(t) * k)).add(side.clone().multiplyScalar(Math.sin(t) * k));
+                if (el.type === 'angle_label') {
+                    const div = document.createElement('div');
+                    div.className = 'label angle-label';
+                    div.textContent = el.label || 'θ';
+                    obj = new CSS2DObject(div);
+                    obj.position.copy(at(ang / 2, r + 0.2));
+                } else {
+                    obj = new THREE.Group();
+                    const mat = new THREE.MeshBasicMaterial({ color: colorOf(el.color, COLORS.emphasis), depthTest: false });
+                    const n = ang > 0.01 ? 20 : 0;
+                    for (let i = 0; i < n; i++) {
+                        const seg = createTubeSegment(at(ang * i / n, r), at(ang * (i + 1) / n, r), 0.012, mat);
+                        seg.renderOrder = 2;
+                        obj.add(seg);
+                    }
+                }
             } else if (el.type === 'axes') {
                 obj = new THREE.AxesHelper(el.size || 3);
             } else if (el.type === 'measure') {
@@ -1060,7 +1149,7 @@
             const moving = new Set([dg.point, ...(dg.dependent || []).map((d) => d.name)]);
             // 哪些元素引用了移动点 -> 拖拽时重建
             const refsMoving = (el) => {
-                const names = [el.a, el.b, el.origin, ...(el.pts || [])].filter(Boolean);
+                const names = [el.a, el.b, el.origin, el.vertex, ...(el.pts || [])].filter(Boolean);
                 return names.some((n) => moving.has(n));
             };
             const depElements = Object.entries(model.elements || {})
@@ -1071,9 +1160,13 @@
             const raycaster = new THREE.Raycaster();
             const pointer = new THREE.Vector2();
             let dragging = false;
+            const stdT = dg.t != null ? dg.t : 0.5;
+            const isActive = () => dg.step == null || dg.step === currentStep;
 
             function setParam(t) {
                 t = Math.max(0, Math.min(1, t));
+                const slider = document.getElementById('readout-slider');
+                if (slider) slider.value = String(t);
                 // 数学坐标：动点沿 along 线性插值
                 const a = MATH[dg.along[0]], b = MATH[dg.along[1]];
                 MATH[dg.point] = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])];
@@ -1107,6 +1200,7 @@
             }
 
             renderer.domElement.addEventListener('pointerdown', (e) => {
+                if (!isActive()) return;
                 pointerNDC(e);
                 raycaster.setFromCamera(pointer, camera);
                 const hit = raycaster.intersectObject(objects[`Point_${dg.point}`], true);
@@ -1134,9 +1228,19 @@
             });
 
             // 初始：放到题目设定位置
-            setParam(dg.t != null ? dg.t : 0.5);
-            buildReadoutPanel();
-            setParam(dg.t != null ? dg.t : 0.5);
+            setParam(stdT);
+            buildReadoutPanel(setParam);
+            setParam(stdT);
+
+            // step 을 지정하면 그 단계에서만 움직이고, 벗어나면 문제의 위치로 되돌린다
+            syncDraggable = () => {
+                if (dg.step == null) return;
+                dragging = false;
+                controls.enabled = true;
+                setParam(stdT);
+                const panel = document.getElementById('readout-panel');
+                if (panel) panel.style.display = isActive() ? '' : 'none';
+            };
         }
 
         // ---- 实时数值（数学坐标下计算真实几何量）----
@@ -1159,31 +1263,54 @@
                 const n = vcross(vsub(mv(r.plane[1]), mv(r.plane[0])), vsub(mv(r.plane[2]), mv(r.plane[0])));
                 return Math.abs(vdot(v, n)) / (vnorm(v) * vnorm(n));
             }
+            if (r.type === 'angle_deg' || r.type === 'angle_cos') { // pts: [변 위의 점, 꼭짓점, 변 위의 점]
+                const a = vsub(mv(r.pts[0]), mv(r.pts[1])), b = vsub(mv(r.pts[2]), mv(r.pts[1]));
+                const c = Math.max(-1, Math.min(1, vdot(a, b) / (vnorm(a) * vnorm(b))));
+                return r.type === 'angle_cos' ? c : Math.acos(c) * 180 / Math.PI;
+            }
+            if (r.type === 'triangle_area') {
+                const [A, B, C] = r.pts.map(mv);
+                return vnorm(vcross(vsub(B, A), vsub(C, A))) / 2;
+            }
             return null;
         }
 
-        function buildReadoutPanel() {
+        function buildReadoutPanel(setParam) {
             if (!(model.draggable.readouts || []).length) return;
             if (document.getElementById('readout-panel')) return;
             const panel = document.createElement('div');
             panel.id = 'readout-panel';
             panel.className = 'readout-panel';
-            document.getElementById('canvas-container').appendChild(panel);
+            const body = document.createElement('div');
+            body.id = 'readout-body';
+            panel.appendChild(body);
+            if (model.draggable.slider) {
+                const input = document.createElement('input');
+                Object.assign(input, { id: 'readout-slider', className: 'readout-slider', type: 'range', min: '0', max: '1', step: '0.01' });
+                input.setAttribute('aria-label', ui.sliderAria.replace('{point}', model.draggable.point));
+                input.addEventListener('input', () => setParam(parseFloat(input.value)));
+                panel.appendChild(input);
+            }
+            if (window.matchMedia('(max-width: 768px)').matches) {
+                document.getElementById('solution-card').insertBefore(panel, document.getElementById('step-container'));
+            } else {
+                document.getElementById('canvas-container').appendChild(panel);
+            }
         }
 
         function updateReadouts(t) {
-            const panel = document.getElementById('readout-panel');
+            const panel = document.getElementById('readout-body');
             if (!panel) return;
             const dg = model.draggable;
             const atStd = dg.t != null && Math.abs(t - dg.t) < 0.01;
             const rows = (dg.readouts || []).map((r) => {
                 const val = computeReadout(r);
-                const num = (val == null) ? '—' : (Math.round(val * 1000) / 1000);
+                const num = (val == null) ? '—' : (Math.round(val * 1000) / 1000) + (r.unit || '');
                 return `<div class="readout-row"><span>${r.label}</span><b>${num}</b></div>`;
             });
-            const hint = (dg.standardLabel || '题目设定位') + (atStd ? ' ✓' : '');
+            const hint = (dg.standardLabel || ui.dragStandard) + (atStd ? ' ✓' : '');
             panel.innerHTML =
-                `<div class="readout-title">拖动点 ${dg.point} 探索 · ${hint}</div>` + rows.join('');
+                `<div class="readout-title">${ui.dragTemplate.replace('{point}', dg.point)} · ${hint}</div>` + rows.join('');
         }
 
         // 长度标注总开关（仅当存在 measure 元素时出现）
@@ -1208,6 +1335,13 @@
             document.getElementById('canvas-container').appendChild(btn);
         }
 
+        // 한국어: 수식과 뒤에 붙는 조사가 다른 줄로 갈라지지 않게 묶는다
+        function keepJosa(html) {
+            if (!isKorean) return html;
+            return html.split(/(\$\$[\s\S]*?\$\$)/).map((part, i) => i % 2 ? part
+                : part.replace(/(\$[^$]+\$)([가-힣]+[.,]?)/g, '<span class="nobr">$1$2</span>')).join('');
+        }
+
         function updateUI() {
             // 更新文本
             const stepData = steps[currentStep];
@@ -1218,9 +1352,11 @@
             const container = document.getElementById('step-container');
             container.innerHTML = `
                 <div class="step-title">${stepData.title}</div>
-                <div class="step-content">${stepData.content}</div>
+                <div class="step-content">${keepJosa(stepData.content)}</div>
             `;
             container.scrollTop = 0;
+            const wrapper = document.querySelector('.content-wrapper');
+            wrapper.scrollTop = currentStep === 0 ? 0 : document.getElementById('solution-card').offsetTop - wrapper.offsetTop - 10;
 
             // 重新渲染 MathJax
             typesetMath(document.getElementById('sidebar'));
@@ -1254,6 +1390,7 @@
             );
 
             // 更新 3D 场景状态
+            if (syncDraggable) syncDraggable();
             updateSceneState();
         }
 
@@ -1331,6 +1468,8 @@
         document.getElementById('next-btn').addEventListener('click', () => {
             if (currentStep < steps.length - 1) {
                 goToStep(currentStep + 1);
+            } else if (ui.finishRestarts) {
+                goToStep(0);
             }
         });
 

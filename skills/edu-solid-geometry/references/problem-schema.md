@@ -77,6 +77,11 @@
   - **何时用**：题面给出了线段长度（已知条件）就为对应棱加一个 `measure`，并把它的 key 放进"建系/列已知条件"那步的 `highlight`。和其它元素一样受分步 `highlight` 控制显隐。
   - **总开关**：只要存在任一 `measure`，3D 画布左上会自动出现"长度标注：开/关"按钮，可一键显示/隐藏全部长度标签（叠加在分步 highlight 之上）。无需额外数据。英文输出时在 `lesson.ui` 设 `measureToggleOn` / `measureToggleOff` 文案。
 
+- `right_angle` — 직각 표시. `vertex`, `a`, `b`(점 이름), 선택 `size`, `color`.
+- `angle` — 각의 호. `vertex`, `a`, `b`, 선택 `radius`, `color`.
+- `angle_label` — 각의 이름. `angle` 과 같은 값에 `label`(일반 글자, 기본 `θ`)을 더한다. `angle` 과 따로 `highlight` 에 넣는다.
+- `plane` 도 `color` 를 받는다.
+
 ### 颜色语义名（COLORS）
 `frame`(骨架灰) · `aux`(辅助浅灰) · `emphasis`(强调洋红) · `normal`(法向量红) · `plane`(平面蓝) · `point`(顶点深蓝)
 
@@ -104,6 +109,8 @@
 }
 ```
 - readout `type` 支持：`volume_tetra`(4 点)、`length`(2 点)、`line_plane_angle_sin`(`line`:2 点, `plane`:3 点)。
+- 추가 readout `type`: `angle_deg`·`angle_cos`(`pts`: [변 위의 점, 꼭짓점, 변 위의 점]), `triangle_area`(3점). `unit` 으로 단위를 붙인다.
+- `draggable.step`: 점을 움직일 수 있는 단계(0부터). 다른 단계에서는 문제의 위치로 돌아가고 패널을 숨긴다. `slider: true` 는 슬라이더를 더한다.
 - 拖到 `t` 附近会显示"标准位 ✓"。题面步骤里的精确符号解仍对应该标准位。
 
 ### 多语言（lesson.ui，可选）
