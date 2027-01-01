@@ -1,6 +1,6 @@
 ---
 name: edu-physics-video
-description: Use when asked to make an explainer / walkthrough video (讲解视频、解题视频、例题精讲、微课) for a physics problem (物理题: mechanics/力学 受力分析 牛顿定律 斜面 传送带 板块 平抛 圆周 能量 动量, optics/光学 折射, electromagnetism/电磁 带电粒子), from a problem screenshot or text, with Chinese voice-over (GLM-TTS / 智谱 TTS), bilingual zh+en subtitles and blueprint-style canvas animation where the motion follows the real solution — delivered as a browser preview (index.html) first, MP4 export only if the user wants it.
+description: 물리 문제 풀이나 물리 개념(열역학, 역학, 광학, 전자기)을 한국어 음성과 자막이 있는 애니메이션 강의 영상으로 만든다 ("물리 강의 영상", "개념 강의", "해설 영상", "열역학 강의"). Use when asked to make an explainer / walkthrough video (讲解视频、解题视频、例题精讲、微课) for a physics problem (物理题: mechanics/力学 受力分析 牛顿定律 斜面 传送带 板块 平抛 圆周 能量 动量, optics/光学 折射, electromagnetism/电磁 带电粒子), from a problem screenshot or text, with Chinese voice-over (GLM-TTS / 智谱 TTS), bilingual zh+en subtitles and blueprint-style canvas animation where the motion follows the real solution — delivered as a browser preview (index.html) first, MP4 export only if the user wants it.
 ---
 
 # 物理题讲解视频 (edu-physics-video)
@@ -24,6 +24,36 @@ anim.js + phys.js + engine.js ◄───────────────�
 - `scripts/`：`new_video.sh`（建项目）、`setup_check.sh`（查环境）、`make_problem_png.py`（文字题→图片+高亮框，公式/单位不会被折行拆开）、`problem_boxes.py`（截图→高亮框坐标）、`contact_sheet.py`（截图拼图审查）。
 
 下文 `SKILL` = 本文件所在目录，`WS` = **用户当前所在的目录（你的工作目录，`$PWD`）**：视频文件夹建在这里，mp4/srt 也输出到这里。**不要因为别的目录（包括本技能所在的项目）已经有 `.env`、`node_modules`、`pron.json` 就把 WS 换过去**，缺什么由 `new_video.sh` 和第 2 步补齐。`PROJ` = 本视频文件夹，`PY` = `setup_check.sh` 报告的 python（macOS 上一般是 `/usr/bin/python3`）。
+
+## 한국어 강의 만들기
+
+사용자가 한국어로 요청하면 이 절을 먼저 따르고, 아래 중국어 단계에서는 여기서 바꾼 것만 다르게 한다.
+`examples/ko-thermo-basics/`(열역학 기초, 2분 51초)가 완성된 본보기다. 대본과 장면을 쓰기 전에 읽는다.
+
+**준비**
+```bash
+bash SKILL/scripts/setup_ko.sh "$PWD"                 # .venv, node_modules 를 작업 폴더에만 설치
+bash SKILL/scripts/new_video.sh "$PWD" <영문_폴더_이름>
+PY="$PWD/.venv/bin/python"
+```
+0단계(`check_key.sh`), 3단계, `--asr`, 병음 검사는 건너뛴다. 음성은 무료 edge-tts(`ko-KR-SunHiNeural`)가 기본이며, `<WS>/.env` 의 `EDGE_VOICE`, `TTS_SPEED` 로 바꾼다. 비공식 접속 방식이고 대본이 Microsoft 서버로 전송된다는 점을 사용자에게 알린다.
+
+**파일**
+- `episode.json`: `"lang": "ko"` 를 넣는다. 글꼴, 자막, 음성, 재생 버튼이 한국어로 바뀐다.
+- `script.json`: 문장마다 `ko`(자막)와 `tts`(읽는 소리)를 쓴다. `en` 은 넣고 싶을 때만 쓴다. `tts` 에는 한글과 `, . ? !` 만 쓴다: `500 J` → `오백 줄`, `ΔU` → `델타 유`, `25%` → `이십오 퍼센트`, `제1법칙` → `제일법칙`.
+- 자막의 조사는 읽는 소리에 맞춘다: `Q는`, `300 J은`, `U입니다`.
+- `storyboard.md`: 표의 열 이름은 `동작` 이고, 모든 문장에 실제 움직임을 쓴다.
+- `anim.js`: `S.on(k, '낱말')` 은 k번째 문장에서 그 낱말을 말하는 순간이다. 중요한 동작은 `S.at` 대신 이것으로 맞춘다.
+
+**개념 강의** (문제 그림이 없는 강의)
+- `problem.png` 를 지우고 `const PROBLEM = null;` 로 둔다. 4단계는 건너뛴다.
+- 구성: 일상의 질문 → 개념을 하나씩(장면마다 하나) → 수치 예 → 법칙 → 처음 질문의 답. 2~4분, 30문장 안팎.
+- 풀이 카드 대신 화면에 쓸 수치를 먼저 정하고 검산한다. 강의 전체에서 같은 예를 이어 쓰면 숫자가 서로 맞는다.
+- 단순화한 말에는 조건을 적는다(이상 기체, 압력 일정, 단원자). "열이 많다"처럼 열을 물체가 가진 양으로 말하지 않는다.
+
+**열역학 도구** (`phys.js`): `gasPhase`·`gas`(속력이 √T에 비례하는 분자), `cylinder`(피스톤, 단열벽, 추), `thermo`, `flame`, `etoken`(에너지 조각), `heatCol`, `crossOut`. 온도와 부피는 상태 방정식이나 단열 과정의 식에서 구한 함수로 넘긴다.
+
+**확인:** `--check` → 음성 생성 → `node render.mjs motion` → `stills auto` 를 모두 눈으로 본다. 소리는 들을 수 없으므로 기호와 단위가 있는 문장을 사용자에게 들어 달라고 한다.
 
 ## 必须遵守的规则
 

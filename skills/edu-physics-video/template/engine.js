@@ -26,10 +26,11 @@ const THEME = {
   subEn: '#9cc8f5',                // English subtitle colour
   fade: '11,31,54',                // fade-in / fade-out colour (r,g,b)
 };
-const ZH = "'Kuaile','PingFang SC','Hiragino Sans GB',sans-serif";   // cute Chinese display font
-const EN = "'PHand','Kuaile',sans-serif";                              // handwritten English font
-const MF = "'PHand','Kuaile','PingFang SC',sans-serif";                // math / formulas on the board
-const SUB = "'PingFang SC','Hiragino Sans GB','Heiti SC',sans-serif";  // subtitles
+const KO = TL.lang === 'ko';   // episode.json "lang": "ko" -> Korean fonts, subtitles and player
+const ZH = KO ? "'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif" : "'Kuaile','PingFang SC','Hiragino Sans GB',sans-serif";   // cute Chinese display font
+const EN = KO ? ZH : "'PHand','Kuaile',sans-serif";                              // handwritten English font
+const MF = KO ? ZH : "'PHand','Kuaile','PingFang SC',sans-serif";                // math / formulas on the board
+const SUB = KO ? "'NanumGothic','Apple SD Gothic Neo','Malgun Gothic',sans-serif" : "'PingFang SC','Hiragino Sans GB','Heiti SC',sans-serif";  // subtitles
 const PI = Math.PI, TAU = PI * 2;
 
 // ---------------------------------------------------------------- math
@@ -391,9 +392,10 @@ function tag(id, lt) {
   const tg = TAGS[id]; if (!tg) return;
   const p = clamp((lt - 0.2) / 0.8);
   txt(tg[0], 70, 70, { size: 44, f: EN, c: C.red, al: 'left', p: p * 2 });
-  const w = txt(tg[1], 125, 68, { size: 40, al: 'left', p: p * 2 - 0.3 }) || 0;
-  txt(tg[2], 125 + w + 18, 72, { size: 30, f: EN, c: C.gray, al: 'left', p: p * 2 - 0.8 });
-  draw([[64, 100], [140 + w + 300, 104]], { c: C.yellow, w: 6, p: p * 1.5 - 0.3, seed: 77, a: 0.8 });
+  const tx = KO ? 142 : 125;
+  const w = txt(tg[1], tx, 68, { size: 40, al: 'left', p: p * 2 - 0.3 }) || 0;
+  if (tg[2]) txt(tg[2], tx + w + 18, 72, { size: 30, f: EN, c: C.gray, al: 'left', p: p * 2 - 0.8 });
+  draw([[64, 100], [140 + w + (tg[2] ? 300 : 20), 104]], { c: C.yellow, w: 6, p: p * 1.5 - 0.3, seed: 77, a: 0.8 });
 }
 
 // ---------------------------------------------------------------- problem screenshot (PROBLEM comes from anim.js)
@@ -591,7 +593,7 @@ function subtitles(t) {
   const a = clamp((t - cur.start + 0.05) / 0.15) * clamp((cur.end + 0.3 - t) / 0.15);
   // physics subtitles carry letter subscripts (d_A, θ_B, v_0^2): rendered with mtx() from phys.js
   const zf = `600 44px ${SUB}`, ef = `30px ${EN}`;
-  const zl = wrap(cur.zh, zf, 1640), el = wrap(cur.en, ef, 1640);
+  const zl = wrap(cur.zh, zf, 1640), el = cur.en ? wrap(cur.en, ef, 1640) : [];
   let w = Math.max(...zl.map(s => mwidth(s, 44, SUB, true)), ...el.map(s => mwidth(s, 30, EN)));
   const ZLH = 54, ELH = 38, PT = 14, PB = 18, GAP = 6;
   const h = PT + zl.length * ZLH + GAP + el.length * ELH + PB;
@@ -619,12 +621,21 @@ function sceneAt(t) {
  *   S.cue(k)       scene-local time when narration line k starts
  *   S.dur(k)       duration of line k
  *   S.at(k, f)     cue(k) + f * dur(k)   (f = 0.5 -> halfway through line k)
+ *   S.on(k, 'word') scene-local time when `word` of line k is spoken (Korean lectures; text as written in tts)
  *   S.P(a, dd)     progress 0..1 of an animation starting at scene-local time a, lasting dd seconds (default 0.7)
  *   S.n            number of lines in this scene */
 function drawScene(i, lt) {
   const sc = TL.scenes[i];
   const cue = k => sc.lines[k].start - sc.start, dur = k => sc.lines[k].end - sc.lines[k].start;
-  const S = { cue, dur, at: (k, f = 0) => cue(k) + dur(k) * f, P: (a, dd = 0.7) => clamp((lt - a) / dd), n: sc.lines.length };
+  const sq = s => s.replace(/[\s,.?!·'"]/g, '');
+  const on = (k, str) => {
+    const ln = sc.lines[k], say = sq(ln.say || ln.zh), i = say.indexOf(sq(str));
+    if (i < 0) throw new Error(`S.on(${k}, '${str}'): not in the narration of ${sc.id} line ${k}`);
+    let w = null;
+    for (const x of ln.words || []) if (x.i <= i) w = x;
+    return cue(k) + (w ? lerp(w.s, w.e, clamp((i - w.i) / w.n)) : dur(k) * i / say.length);
+  };
+  const S = { cue, dur, on, at: (k, f = 0) => cue(k) + dur(k) * f, P: (a, dd = 0.7) => clamp((lt - a) / dd), n: sc.lines.length };
   if (!SC[sc.id]) throw new Error(`anim.js has no SC.${sc.id} (scene id from script.json)`);
   SC[sc.id](lt, S);
   tag(sc.id, lt);
@@ -660,7 +671,8 @@ window.renderFrame = renderFrame;
 function boot() {
   if (typeof PROBLEM !== 'undefined' && PROBLEM) { PROB_IMG.src = PROBLEM.src; fitProblem(); }
   window.ready = (async () => {
-    await Promise.all([document.fonts.load("40px Kuaile", '例题精讲'), document.fonts.load('40px PHand', 'Abc')]);
+    if (KO) { document.documentElement.lang = 'ko'; await Promise.all([document.fonts.load('40px Jua', '열역학'), document.fonts.load('600 40px NanumGothic', '열역학')]); }
+    else await Promise.all([document.fonts.load("40px Kuaile", '例题精讲'), document.fonts.load('40px PHand', 'Abc')]);
     await document.fonts.ready;
     if (PROB_IMG.src) await new Promise(r => { if (PROB_IMG.complete) r(); else { PROB_IMG.onload = r; PROB_IMG.onerror = r; } });
     renderFrame(0);
@@ -671,7 +683,7 @@ function boot() {
     const silent = !au.getAttribute('src');  // --preview build has no audio: run on the clock
     let t = 0, playing = false, last = 0;
     const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-    const show = () => { renderFrame(t); seek.value = t / TL.duration * 1000; tm.textContent = `${fmt(t)} / ${fmt(TL.duration)}`; btn.textContent = playing ? '❚❚ 暂停 Pause' : '▶ 播放 Play'; };
+    const show = () => { renderFrame(t); seek.value = t / TL.duration * 1000; tm.textContent = `${fmt(t)} / ${fmt(TL.duration)}`; btn.textContent = KO ? (playing ? '❚❚ 일시정지' : '▶ 재생') : playing ? '❚❚ 暂停 Pause' : '▶ 播放 Play'; };
     const go = tt => { t = Math.max(0, Math.min(TL.duration, tt)); if (!silent) au.currentTime = t; show(); };
     const toggle = () => {
       if (!playing && t >= TL.duration - 0.05) go(0);

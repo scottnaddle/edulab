@@ -369,3 +369,95 @@ function charge(x, y, sign = '+', r = 20, o = {}) {
   tech([[x - r * 0.5, y], [x + r * 0.5, y]], { c: C.ink, w: 3 });
   if (sign === '+') tech([[x, y - r * 0.5], [x, y + r * 0.5]], { c: C.ink, w: 3 });
 }
+
+// ---------------------------------------------------------------- thermodynamics: gas, cylinder, heat
+/** colour of something at temperature T (K): blue at T0, red at T1 */
+function heatCol(T, T0 = 300, T1 = 600) {
+  const e = clamp((T - T0) / (T1 - T0)), a = [108, 200, 255], m = [255, 209, 102], b = [255, 107, 107];
+  const [p, q, u] = e < 0.5 ? [a, m, e * 2] : [m, b, e * 2 - 1];
+  return `rgb(${p.map((v, i) => Math.round(lerp(v, q[i], u))).join(',')})`;
+}
+/** Distance factors travelled by ideal-gas molecules from scene time 0 to lt: speed ∝ √T, no collisions between
+ *  molecules. Tf(t) = temperature (K), hf(t) = height of the gas (px). Pass the result to gas(). */
+function gasPhase(lt, Tf, hf = () => 1) {
+  const dt = 1 / 60; let sx = 0, sy = 0;
+  for (let t = 0; t < lt; t += dt) { const d = Math.min(dt, lt - t) * Math.sqrt(Tf(t) / 300); sx += d; sy += d / hf(t); }
+  return { sx, sy };
+}
+/** molecules in the box x0..x0+w, yB-h..yB. ph = gasPhase(...), T = temperature now. o: {n, r, v: px/s at 300 K, seed,
+ *  c, vecs: 0..1 velocity arrows}. Returns the molecule positions. */
+function gas(x0, yB, w, h, ph, T, o = {}) {
+  const n = o.n || 34, r = o.r || 7, v0 = o.v || 105, seed = o.seed || 0, col = o.c || heatCol(T), k = Math.sqrt(T / 300), out = [];
+  const fold = (u, L) => { const m = ((u % (2 * L)) + 2 * L) % (2 * L); return m > L ? [2 * L - m, -1] : [m, 1]; };
+  const wi = w - 2 * r, hi = Math.max(1, h - 2 * r);
+  ctx.save(); ctx.lineCap = 'round';
+  for (let i = 0; i < n; i++) {
+    const a = hash(i * 3.1 + seed) * TAU, s = v0 * Math.min(2.2, Math.sqrt(-2 * Math.log(1 - 0.98 * hash(i * 7.7 + seed + 5))));
+    const vx = Math.cos(a) * s, vy = Math.sin(a) * s;
+    const [fx, dx] = fold(hash(i * 1.3 + seed + 2) * wi + vx * ph.sx, wi), [fy, dy] = fold(hash(i * 2.9 + seed + 9) + vy * ph.sy, 1);
+    const x = x0 + r + fx, y = yB - r - fy * hi, ux = vx * dx * k, uy = -vy * dy * k;
+    ctx.strokeStyle = col; ctx.globalAlpha *= 0.35; ctx.lineWidth = r;                       // streak: longer = faster
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(clamp(x - ux * 0.09, x0 + r, x0 + w - r), clamp(y - uy * 0.09, yB - h + r, yB - r)); ctx.stroke();
+    ctx.globalAlpha /= 0.35;
+    dot(x, y, col, r);
+    if (o.vecs && i % 3 === 0) vec([x, y], [ux * 0.32, uy * 0.32], { c: C.ink, w: 3, p: o.vecs, head: 11 });
+    out.push([x, y]);
+  }
+  ctx.restore();
+  return out;
+}
+/** cylinder with a movable piston. (cx, yB) = centre of the inner bottom, w = inner width, h = gas height now.
+ *  o: {H: wall height, insul: 0..1 thick insulation, load: px side of the weight on the piston, rod: handle length, c}.
+ *  Returns {top: y of the piston's upper face, x0, x1}. Draw gas() after it. */
+function cylinder(cx, yB, w, h, o = {}) {
+  const H = o.H || h + 80, x0 = cx - w / 2, x1 = cx + w / 2, PT = 24, y = yB - h, col = o.c || C.ink;
+  if (o.insul) grp(o.insul, () => {
+    const t = 26 * o.insul, out = [[x0 - 6 - t, yB - H], [x0 - 6 - t, yB + 6 + t], [x1 + 6 + t, yB + 6 + t], [x1 + 6 + t, yB - H]];
+    const inn = [[x1 + 6, yB - H], [x1 + 6, yB + 6], [x0 - 6, yB + 6], [x0 - 6, yB - H]];
+    fillPts([...out, ...inn], C.purple, 0.28); tech([...out, ...inn, out[0]], { c: C.purple, w: 2.5 });
+  });
+  fillPts([[x0, y], [x1, y], [x1, yB], [x0, yB]], THEME.cardSolid, 0.7);
+  tech([[x0 - 4, yB - H], [x0 - 4, yB + 4], [x1 + 4, yB + 4], [x1 + 4, yB - H]], { c: col, w: 7 });
+  const P = [[x0 + 2, y - PT], [x1 - 2, y - PT], [x1 - 2, y], [x0 + 2, y], [x0 + 2, y - PT]];
+  fillPts(P, C.gray, 0.9); tech(P, { c: C.ink, w: 3 });
+  let top = y - PT;
+  if (o.load) {
+    const s = o.load, B = [[cx - s * 0.7, top - s], [cx + s * 0.7, top - s], [cx + s * 0.85, top], [cx - s * 0.85, top], [cx - s * 0.7, top - s]];
+    fillPts(B, THEME.cardSolid); tech(B, { c: C.gray, w: 4 }); top -= s;
+  }
+  if (o.rod) { tech([[cx, top], [cx, top - o.rod]], { c: C.gray, w: 9 }); tech([[cx - 48, top - o.rod], [cx + 48, top - o.rod]], { c: C.ink, w: 12 }); top -= o.rod; }
+  return { top, x0, x1 };
+}
+/** burner flame: tips point up from (cx, y). k = strength 0..1 */
+function flame(cx, y, k = 1, s = 1) {
+  if (k <= 0.01) return;
+  for (let i = -1; i <= 1; i++) {
+    const hh = (i ? 46 : 66) * s * k * (0.88 + 0.16 * noise1(NOW * 7, 40 + i)), x = cx + i * 44 * s, b = 17 * s, sway = 6 * noise1(NOW * 4, 60 + i);
+    for (const [q, col] of [[1, C.red], [0.58, C.yellow]])
+      fillPts([...quadPts(x - b * q, y, x - b * 1.5 * q, y - hh * q * 0.5, x + sway, y - hh * q, 14), ...quadPts(x + sway, y - hh * q, x + b * 1.5 * q, y - hh * q * 0.5, x + b * q, y, 14)], col, 0.85 * k);
+  }
+}
+/** thermometer: tube bottom at (x, y), height h, scale T0..T1 (K). ticks: temperatures to mark */
+function thermo(x, y, h, T, T0 = 200, T1 = 700, o = {}) {
+  const Y = t => y - 34 - (h - 34) * clamp((t - T0) / (T1 - T0)), col = heatCol(T);
+  fillPts([[x - 11, y - h], [x + 11, y - h], [x + 11, y - 20], [x - 11, y - 20]], THEME.cardSolid);
+  fillPts([[x - 6, Y(T)], [x + 6, Y(T)], [x + 6, y - 12], [x - 6, y - 12]], col);
+  dot(x, y, THEME.cardSolid, 27); dot(x, y, col, 20);
+  tech([[x - 11, y - 24], [x - 11, y - h], ...ellPts(x, y - h, 11, 11, PI, TAU, 10), [x + 11, y - 24]], { c: C.ink, w: 3 });
+  tech(ellPts(x, y, 27, 27, -1.15, PI + 1.15, 30), { c: C.ink, w: 3 });
+  (o.ticks || []).forEach(t => { tech([[x + 15, Y(t)], [x + 27, Y(t)]], { c: C.gray, w: 2.5 }); txt(`${t}`, x + 34, Y(t), { size: 24, f: MF, c: C.gray, al: 'left' }); });
+  if (o.label !== false) txt(`${Math.round(T)} K`, x, y - h - 38, { size: 36, f: MF, c: col });
+}
+/** round energy token (one parcel of energy), k = pop-in */
+function etoken(x, y, col, k = 1, label = '100 J', r = 31) {
+  if (k <= 0) return;
+  scaleAt(x, y, back(k), () => {
+    dot(x, y, THEME.cardSolid, r); grp(0.35, () => dot(x, y, col, r));
+    tech(ellPts(x, y, r, r), { c: col, w: 3.5 });
+    txt(label, x, y + 1, { size: r * 0.66, f: MF });
+  });
+}
+/** big cross over something that cannot happen */
+function crossOut(x, y, s, p, col = C.red) {
+  line(x - s, y - s, x + s, y + s, { c: col, w: 10, p: clamp(p * 2) }); line(x + s, y - s, x - s, y + s, { c: col, w: 10, p: clamp(p * 2 - 1) });
+}

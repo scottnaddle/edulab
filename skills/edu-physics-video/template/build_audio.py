@@ -51,12 +51,26 @@ def _find_ff():
     raise SystemExit("ffmpeg not found: run `npm install playwright@1.49 ffmpeg-static` in the workspace root.")
 
 
-_pron_dir = _find_up("pron.py")
-if not _pron_dir:
+EPISODE = json.load(open(os.path.join(ROOT, "episode.json"), encoding="utf-8"))
+KO = EPISODE.get("lang") == "ko"  # Korean lecture: Korean voice, subtitles in "ko", no pinyin control
+
+
+class _PlainPron:
+    """Korean needs no reading control: `tts` is written in Hangul exactly as it is spoken."""
+    strip = staticmethod(lambda s: s)
+    to_tts = staticmethod(lambda s, sep="": (s, []))
+    lint = staticmethod(lambda s: [])
+
+
+_pron_dir = None if KO else _find_up("pron.py")
+if not KO and not _pron_dir:
     raise SystemExit("pron.py not found in this folder or any parent. Copy shared/pron.py + shared/pron.json "
                      "from the edu-physics-video (or edu-math-video) skill to the workspace root.")
-sys.path.insert(0, _pron_dir)
-import pron  # noqa: E402  shared pronunciation control (<workspace>/pron.py + pron.json)
+if KO:
+    pron = _PlainPron
+else:
+    sys.path.insert(0, _pron_dir)
+    import pron  # noqa: E402  shared pronunciation control (<workspace>/pron.py + pron.json)
 
 FF = _find_ff()
 BUILD = os.path.join(ROOT, "build")
@@ -74,7 +88,7 @@ def load_env():
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.strip().split("=", 1)
                 env[k.strip()] = v.strip().strip("\"'")
-    for key in ("GLM_API_KEY", "GLM_VOICE", "GLM_SPEED", "TTS_ENGINE", "EDGE_VOICE", "SAY_VOICE"):
+    for key in ("GLM_API_KEY", "GLM_VOICE", "GLM_SPEED", "TTS_ENGINE", "TTS_SPEED", "EDGE_VOICE", "SAY_VOICE"):
         if os.environ.get(key):
             env[key] = os.environ[key]
     return env
@@ -82,7 +96,7 @@ def load_env():
 
 ENV = load_env()
 VOICES = ("tongtong", "chuichui", "xiaochen", "jam", "kazi", "douji", "luodo")
-SPEED = float(ENV.get("GLM_SPEED", "1.05"))
+SPEED = float(ENV.get("TTS_SPEED", "1.0") if KO else ENV.get("GLM_SPEED", "1.05"))
 
 
 def _has_edge():
@@ -95,6 +109,10 @@ def _has_edge():
 
 def pick_engine():
     want = ENV.get("TTS_ENGINE", "auto").lower()
+    if KO:
+        if want not in ("auto", "edge", "say"):
+            raise SystemExit(f"한국어 강의에서는 {want} 를 쓸 수 없습니다. edge 나 say 를 고르세요")
+        return want if want != "auto" else "edge" if _has_edge() or not shutil.which("say") else "say"
     if want != "auto":
         return want
     if ENV.get("GLM_API_KEY"):
@@ -112,10 +130,13 @@ AUTO = ENV.get("TTS_ENGINE", "auto").lower() == "auto"  # nobody chose: a fallba
 VOICE = {"glm": ENV.get("GLM_VOICE", "chuichui"),
          "edge": "edge:" + ENV.get("EDGE_VOICE", "zh-CN-XiaoxiaoNeural"),
          "say": "say:" + ENV.get("SAY_VOICE", "Tingting")}.get(ENGINE)
+if KO:
+    _ko_voice = {"edge": "ko-KR-SunHiNeural", "say": "Yuna"}[ENGINE]
+    _v = ENV.get(ENGINE.upper() + "_VOICE", _ko_voice)
+    VOICE = f"{ENGINE}:{_ko_voice if _v.startswith(('zh-', 'Tingting')) else _v}"
 if VOICE is None:
     raise SystemExit(f"TTS_ENGINE={ENGINE!r}: use auto, glm, edge or say")
 LETTER_SEP = "、" if ENGINE == "say" else " "  # see pron.to_tts
-EPISODE = json.load(open(os.path.join(ROOT, "episode.json"), encoding="utf-8"))
 OUT_NAME = EPISODE["output_name"]
 POP_SCENES = set(EPISODE.get("pop_scenes", []))  # scenes whose lines each get a soft "pop" SFX
 TRANSPOSE = 5  # D major, bright and bouncy
@@ -144,6 +165,42 @@ def _to_wav(src, out):
     os.remove(src)
 
 
+async def _edge_words(edge_tts, text, rate, mp3, side):
+    """edge-tts also reports when each word is spoken: anim.js uses it through S.on(k, '낱말')."""
+    audio, words = [], []
+    com = edge_tts.Communicate(text, VOICE.split(":", 1)[1], rate=rate, boundary="WordBoundary")
+    async for c in com.stream():
+        if c["type"] == "audio":
+            audio.append(c["data"])
+        elif c["type"] == "WordBoundary":
+            words.append({"w": c["text"], "s": c["offset"] / 1e7, "e": (c["offset"] + c["duration"]) / 1e7})
+    if not audio:
+        raise RuntimeError("no audio")
+    json.dump(words, open(side, "w", encoding="utf-8"), ensure_ascii=False)
+    open(mp3, "wb").write(b"".join(audio))
+
+
+def squeeze(s):
+    """Text without spaces and punctuation: the coordinate system shared by words[] and S.on()."""
+    return re.sub(r"[\s,.?!·'\"]", "", s)
+
+
+def word_times(wav, text, shift):
+    """[{i, n, s, e}]: characters i..i+n of squeeze(text) are spoken from s to e seconds after the line starts."""
+    side = wav[:-4] + ".words.json"
+    if not os.path.exists(side):
+        return []
+    sq, pos, out = squeeze(text), 0, []
+    for w in json.load(open(side, encoding="utf-8")):
+        q = squeeze(w["w"])
+        i = sq.find(q, pos) if q else -1
+        if i < 0:
+            continue
+        out.append({"i": i, "n": len(q), "s": round(max(0, w["s"] - shift), 3), "e": round(max(0, w["e"] - shift), 3)})
+        pos = i + len(q)
+    return out
+
+
 def tts_edge(text, out):
     import asyncio
     import edge_tts
@@ -151,6 +208,9 @@ def tts_edge(text, out):
     rate = f"{round((SPEED - 1) * 100):+d}%"
     for attempt in range(3):
         try:
+            if KO:
+                asyncio.run(_edge_words(edge_tts, text, rate, tmp, out[:-4] + ".words.json"))
+                return _to_wav(tmp, out)
             asyncio.run(edge_tts.Communicate(text, VOICE.split(":", 1)[1], rate=rate).save(tmp))
             return _to_wav(tmp, out)
         except Exception as e:  # network hiccups: the service is free but unofficial
@@ -225,6 +285,12 @@ def trim(a, thr=0.004):
     s = max(0, idx[0] - int(0.03 * SR))
     e = min(len(a), idx[-1] + int(0.08 * SR))
     return a[s:e]
+
+
+def lead_silence(a, thr=0.004):
+    """Seconds that trim() cuts from the start."""
+    idx = np.where(np.abs(a) > thr)[0]
+    return max(0, idx[0] - int(0.03 * SR)) / SR if len(idx) else 0
 
 
 # ---------------------------------------------------------------- music synth
@@ -407,6 +473,7 @@ def srt_time(s):
 # The `tts` text is what GLM-TTS reads. Digits, formulas and symbols get read unpredictably (or skipped),
 # so they must be written out as speakable Chinese: "AB等于五", "三的平方", "二点五", "六十分之七t".
 TTS_BAD = re.compile(r"[0-9=+\-−×÷*/^_√∠△∥⊥°%²³<>≤≥≠≈∽≌∈∉⊂∪∩∞π±·•→⇒∴∵|{}\[\]()（）]")
+KO_BAD = re.compile(r"[^가-힣\s,.?!]")
 LOWER_RUN = re.compile(r"[a-z]{2,}")  # sin, cos, log, max ... TTS spells or mangles them
 CLAUSE_SPLIT = re.compile(r"[，。、；：！？,.!?:;…—]+")
 MAX_CLAUSE = 18  # longer runs without punctuation: GLM-TTS picks its own break, often mid-word
@@ -440,11 +507,18 @@ def lint_script(script):
             errors.append(f"[{sid}] has no lines")
         for li, ln in enumerate(sc.get("lines", [])):
             where = f"[{sid} {li}]"
-            for k in ("zh", "en"):
+            for k in ("zh",) if KO else ("zh", "en"):
                 if not ln.get(k, "").strip():
-                    errors.append(f"{where} missing '{k}'")
+                    errors.append(f"{where} missing '{'ko' if KO else k}'")
             spoken = pron.strip(ln.get("tts", ln.get("zh", "")))
             bad = sorted(set(TTS_BAD.findall(spoken)))
+            if KO:
+                bad = sorted(set(KO_BAD.findall(spoken)))
+                if bad:
+                    errors.append(f"{where} tts 에 {' '.join(bad)} 가 있습니다. 읽는 소리대로 한글로 쓰세요: {spoken}")
+                if vis_width(ln["zh"]) > 72:
+                    warns.append(f"{where} 자막이 두 줄을 넘습니다. 문장을 나누세요")
+                continue
             if bad:
                 errors.append(f"{where} tts text has {' '.join(bad)} -> write it as spoken Chinese in 'tts': {spoken}")
             for cl in CLAUSE_SPLIT.split(spoken):
@@ -470,6 +544,7 @@ NO_ACTION = {"", "-", "—", "无", "none", "n/a", "同上"}
 NO_ACTION_RE = re.compile(r"\s*(无|没有|不动|保持|同上|none|no\b|n/a|—|-)", re.I)
 HIGHLIGHT_ONLY = re.compile(r"glow|闪|高亮|脉冲|亮起|pulse|highlight|出现|显示|标出", re.I)
 MOTION_WORDS = re.compile(r"滑|移|转|旋|放大|缩|展开|剪开|落|长出|画出|生长|数到|计数|飞|拖|折|滚|扫|叠|铺|变形|沿|运动|来回|拼", re.I)
+MOTION_KO = re.compile(r"움직|이동|돌|회전|커지|줄|늘|자라|자란|그려|오르|오른|올라|올린|내려|들어|나가|날아|흐르|퍼|누르|밀|붙|섞|채워|빨라|느려|모이|나뉘|바뀌|튕|왕복|펼쳐|기울")
 
 
 def lint_storyboard(script):
@@ -482,19 +557,22 @@ def lint_storyboard(script):
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if not line.lstrip().startswith("|") or len(cells) < 3:
             continue
-        if act is None and any(c.startswith("动") for c in cells):
-            act = next(i for i, c in enumerate(cells) if c.startswith("动"))
+        if act is None and any(c.startswith(("动", "동작")) for c in cells):
+            act = next(i for i, c in enumerate(cells) if c.startswith(("动", "동작")))
             continue
         if act is not None and act < len(cells):
             rows[re.sub(r"\s+", " ", cells[0])] = cells[act]
     if act is None:
-        return ["storyboard.md: table header needs a column named 动 (the figure action)"]
+        return ["storyboard.md: table header needs a column named 动 (the figure action; 동작 in a Korean lecture)"]
     errs, first, last = [], script[0]["scene"], script[-1]["scene"]
     for sc in script:
         for li, _ in enumerate(sc["lines"]):
             key = f"{sc['scene']} {li}"
             if key not in rows:
                 errs.append(f"storyboard.md has no row '| {key} |'")
+            elif KO:
+                if sc["scene"] not in (first, last) and not MOTION_KO.search(rows[key]):
+                    errs.append(f"[{key}] 동작 칸에 움직임이 없습니다 ('{rows[key]}'): 오르다, 늘어나다, 흐르다처럼 무엇이 어떻게 변하는지 쓰세요")
             elif sc["scene"] not in (first, last) and (rows[key].lower() in NO_ACTION or NO_ACTION_RE.match(rows[key])):
                 errs.append(f"[{key}] storyboard 动 is empty: every explanation line needs a figure action")
             elif sc["scene"] not in (first, last) and HIGHLIGHT_ONLY.search(rows[key]) and not MOTION_WORDS.search(rows[key]):
@@ -508,6 +586,9 @@ def load_script():
     jobs, report, unpinned = [], [], 0
     for si, sc in enumerate(script):
         for li, ln in enumerate(sc["lines"]):
+            if KO:
+                ln["zh"] = ln.get("ko", ln.get("zh", ""))
+                ln.setdefault("en", "")
             src = ln.get("tts", ln["zh"])
             text, notes = pron.to_tts(src, LETTER_SEP)
             issues = pron.lint(src)
@@ -525,6 +606,14 @@ def load_script():
 
 
 def need_key():
+    if KO:
+        if ENGINE == "edge" and not _has_edge():
+            raise SystemExit("edge-tts 가 없습니다. 사용자에게 물어본 뒤 `bash <skill>/scripts/setup_ko.sh <WS>` 를 실행하세요")
+        if ENGINE == "say" and AUTO:
+            raise SystemExit("쓸 수 있는 음성이 macOS 기본 음성(say)뿐입니다. 기계음이 두드러지므로 사용자에게 먼저 물어보세요: "
+                             "1) edge-tts 설치(무료, 권장) 2) <WS>/.env 에 TTS_ENGINE=say")
+        print(f"note: 음성 = {VOICE}", file=sys.stderr)
+        return
     if ENGINE == "edge" and not _has_edge():
         raise SystemExit("TTS_ENGINE=edge but edge-tts is not installed: ask the user, then `PY -m pip install --user edge-tts`")
     if ENGINE == "say" and not shutil.which("say"):
@@ -566,6 +655,9 @@ def main():
         return
 
     if "--asr" in sys.argv:
+        if KO:
+            print("한국어 음성은 자동 듣기 검사를 지원하지 않습니다. 사용자에게 발음을 직접 들어 달라고 하세요")
+            raise SystemExit(0)
         if not ENV.get("GLM_API_KEY"):  # recognition is GLM-ASR only; clips from any engine can be checked with a key
             print("ASR SKIPPED: no GLM_API_KEY. Tell the user the letter readings were not machine-checked "
                   "and list the lines with point names (AB, PAD ...) for them to listen to.")
@@ -604,7 +696,7 @@ def main():
     GAP, TAIL = 0.45, 0.9
     preview = "--preview" in sys.argv
     if preview:
-        durs = [0.2 * len(re.sub(r"[，。、；：！？,.!? ]", "", ln["tts_text"])) + 0.25 for sc in script for ln in sc["lines"]]
+        durs = [(0.165 if KO else 0.2) * len(re.sub(r"[，。、；：！？,.!? ]", "", ln["tts_text"])) + 0.25 for sc in script for ln in sc["lines"]]
     else:
         if unpinned:
             raise SystemExit("Resolve the pronunciation report before TTS (see build/pron_report.txt).")
@@ -625,11 +717,15 @@ def main():
             if preview:
                 d = durs[k]
             else:
-                a = trim(read_wav(ln["wav"]))
+                raw = read_wav(ln["wav"])
+                a = trim(raw)
                 d = len(a) / SR
                 voice_parts.append((t, a))
             k += 1
             lines.append({"zh": ln["zh"], "en": ln["en"], "start": round(t, 3), "end": round(t + d, 3)})
+            if KO:
+                lines[-1]["say"] = ln["tts_text"]
+                lines[-1]["words"] = [] if preview else word_times(ln["wav"], ln["tts_text"], lead_silence(raw))
             if sc["scene"] in POP_SCENES:
                 sfx.append(("pop", t))
             t += d + GAP
@@ -637,6 +733,8 @@ def main():
         scenes.append({"id": sc["scene"], "start": round(st, 3), "end": round(t, 3), "lines": lines})
     total = round(t, 3)
     tl = {"duration": total, "fps": 30, "scenes": scenes}
+    if KO:
+        tl["lang"] = "ko"
     if preview:
         tl["preview_only"] = True
     json.dump(tl, open(os.path.join(BUILD, "timeline.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
@@ -684,7 +782,7 @@ def main():
     out, n = [], 1
     for sc in scenes:
         for ln in sc["lines"]:
-            out.append(f"{n}\n{srt_time(ln['start'])} --> {srt_time(ln['end'] + 0.25)}\n{plain(ln['zh'])}\n{plain(ln['en'])}\n")
+            out.append(f"{n}\n{srt_time(ln['start'])} --> {srt_time(ln['end'] + 0.25)}\n{plain(ln['zh'])}\n" + (f"{plain(ln['en'])}\n" if ln["en"] else ""))
             n += 1
     srt = os.path.join(ROOT, "..", OUT_NAME + ".srt")
     open(srt, "w", encoding="utf-8").write("\n".join(out))
