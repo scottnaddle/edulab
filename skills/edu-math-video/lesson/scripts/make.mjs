@@ -16,13 +16,13 @@ try {
   const c = await check(outDir);
   const summary = { outDir, style: timeline.style, tts: timeline.tts, previewOnly: !!timeline.preview_only, duration: timeline.duration, warnings: timeline.warnings, layout: c.report, sheets: c.sheets, frames: c.shots.length, report: path.join(outDir, 'check', 'report.json') };
   if ((c.report.length || timeline.warnings.length) && !a.force) {
-    console.log(JSON.stringify({ ...summary, rendered: false, hint: '先修正 layout / warnings（或加 --force 忽略）' }, null, 1));
+    console.log(JSON.stringify({ ...summary, rendered: false, hint: 'layout / warnings 를 먼저 고치세요(--force 로 무시 가능)' }, null, 1));
     process.exit(3);
   }
-  if (!a.render || a.preview) { console.log(JSON.stringify({ ...summary, rendered: false, preview: path.join(outDir, 'preview.html'), next: a.preview ? undefined : '打开 preview.html 给用户看，再问要不要导出 MP4（node render.mjs <outDir>）' }, null, 1)); process.exit(0); }
+  if (!a.render || a.preview) { console.log(JSON.stringify({ ...summary, rendered: false, preview: path.join(outDir, 'preview.html'), next: a.preview ? undefined : 'preview.html 을 열어 보여 준 뒤 MP4 로 내보낼지 물어보세요(node render.mjs <outDir>)' }, null, 1)); process.exit(0); }
   const r = await render(outDir);
   console.log(JSON.stringify({ ...summary, rendered: true, video: r.video, cover: path.join(outDir, 'cover.png'), srt: path.join(outDir, 'subtitles.srt'), preview: path.join(outDir, 'preview.html'), renderSeconds: r.seconds }, null, 1));
 } catch (e) {
-  console.error('失败：' + e.message);
+  console.error('실패: ' + e.message);
   process.exit(1);
 }

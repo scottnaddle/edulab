@@ -222,7 +222,7 @@
             svg += `<polyline points="${arc.map((q) => q.map((x) => x.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="${R.c}" stroke-width="2.4" stroke-linecap="round"/>`;
             if (o.text && p >= 1) {
               const mid = v3.norm(v3.add(u1, u2)), q = pr(v3.add(v, v3.scale(mid, r * 1.75)));
-              svg += `<text x="${q[0]}" y="${q[1]}" text-anchor="middle" dominant-baseline="middle" font-family="KaTeX_Main" font-size="${theme.labelSize * 0.8}" fill="${R.c}">${esc(o.text)}</text>`;
+              svg += `<text x="${q[0]}" y="${q[1]}" text-anchor="middle" dominant-baseline="middle" font-family="KaTeX_Main, Noto Sans KR" font-size="${theme.labelSize * 0.8}" fill="${R.c}">${esc(o.text)}</text>`;
             }
             break;
           }
@@ -255,11 +255,11 @@
                 const step = spec.tick || 1;
                 for (let x = Math.ceil(v.xmin / step) * step; x <= v.xmax - step * 0.5; x += step) if (Math.abs(x) > 1e-9) {
                   const q = dataToScr(x, 0); svg += line([q[0], q[1] - 4], [q[0], q[1] + 4], { ...R, w: 1.5 });
-                  svg += `<text x="${q[0]}" y="${q[1] + 20}" text-anchor="middle" font-family="KaTeX_Main" font-size="${theme.labelSize * 0.62}" fill="${theme.labelColor}" opacity=".8">${+x.toFixed(2)}</text>`;
+                  svg += `<text x="${q[0]}" y="${q[1] + 20}" text-anchor="middle" font-family="KaTeX_Main, Noto Sans KR" font-size="${theme.labelSize * 0.62}" fill="${theme.labelColor}" opacity=".8">${+x.toFixed(2)}</text>`;
                 }
                 for (let y = Math.ceil(v.ymin / step) * step; y <= v.ymax - step * 0.5; y += step) if (Math.abs(y) > 1e-9) {
                   const q = dataToScr(0, y); svg += line([q[0] - 4, q[1]], [q[0] + 4, q[1]], { ...R, w: 1.5 });
-                  svg += `<text x="${q[0] - 10}" y="${q[1]}" text-anchor="end" dominant-baseline="middle" font-family="KaTeX_Main" font-size="${theme.labelSize * 0.62}" fill="${theme.labelColor}" opacity=".8">${+y.toFixed(2)}</text>`;
+                  svg += `<text x="${q[0] - 10}" y="${q[1]}" text-anchor="end" dominant-baseline="middle" font-family="KaTeX_Main, Noto Sans KR" font-size="${theme.labelSize * 0.62}" fill="${theme.labelColor}" opacity=".8">${+y.toFixed(2)}</text>`;
                 }
                 const o0 = dataToScr(0, 0);
                 svg += `<text x="${o0[0] - 12}" y="${o0[1] + 18}" font-family="KaTeX_Math" font-style="italic" font-size="${theme.labelSize * 0.7}" fill="${theme.labelColor}">O</text>`;
@@ -312,7 +312,7 @@
           case 'text': {
             const q = o.p ? S(o.p) : pr(to3(o.pos));
             const R = roles[o.role || 'key'] || roles.key;
-            svg += `<text x="${q[0] + (o.dx || 0)}" y="${q[1] + (o.dy || 0)}" text-anchor="middle" dominant-baseline="middle" font-family="KaTeX_Main" font-size="${theme.labelSize * 0.8}" fill="${R.c}" opacity="${e}">${esc(o.text)}</text>`;
+            svg += `<text x="${q[0] + (o.dx || 0)}" y="${q[1] + (o.dy || 0)}" text-anchor="middle" dominant-baseline="middle" font-family="KaTeX_Main, Noto Sans KR" font-size="${theme.labelSize * 0.8}" fill="${R.c}" opacity="${e}">${esc(o.text)}</text>`;
             break;
           }
         }

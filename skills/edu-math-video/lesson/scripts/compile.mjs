@@ -1,5 +1,16 @@
 // Pure compiler: lesson.json + per-beat TTS results → absolute-time timeline.
 import { toSpeak, stripPron } from './speak.mjs';
+import { toSpeakKo, lintJosa, lintSay, wrapKo } from './speak-ko.mjs';
+
+// 강의 언어: meta.lang 이 우선, 없으면 대본에 한글이 있는지로 판단한다 (한자만 있으면 원본 중국어 강의)
+export function langOf(lesson) {
+  if (lesson.meta && lesson.meta.lang) return lesson.meta.lang;
+  const s = JSON.stringify([lesson.intro, lesson.scenes]);
+  return !/[가-힣]/.test(s) && /[一-鿿]/.test(s) ? 'zh' : 'ko';
+}
+const isElementary = (meta) => /^초/.test((meta && meta.grade) || '');
+// 한 비트를 TTS에 보낼 글로 바꾼다
+export const speechText = (beat, lang, meta) => (lang === 'ko' ? toSpeakKo(beat.speak || beat.say || '', { elementary: isElementary(meta) }) : beat.speak || toSpeak(beat.say || ''));
 
 export const GAP = 0.35;
 export const ERASE = 0.5;
@@ -23,10 +34,26 @@ export function rawMath(s) {
 
 const norm = (s) => toSpeak(stripPron(s)).replace(/[\s，。、；：！？,.!?（）()“”"'—-]/g, '');
 
+const bare = (s) => String(s).replace(/[\s.,?!:;~·…'"“”‘’()]/g, '');
+// 한국어: 읽는 소리끼리 비교한다. 시각 정보가 있으면 그 어절의 시작, 없으면 글자 위치로 어림한다
+function anchorTimeKo(anchor, beat, voice, meta) {
+  const key = bare(toSpeakKo(anchor, { elementary: isElementary(meta) }));
+  if (!key) return null;
+  const words = voice.words || [];
+  let joined = '';
+  const owner = [];
+  words.forEach((w, i) => { const n = bare(w.w); joined += n; for (let k = 0; k < n.length; k++) owner.push(i); });
+  const idx = joined.indexOf(key);
+  if (idx >= 0) return words[owner[idx]].s;
+  const full = bare(speechText(beat, 'ko', meta)), j = full.indexOf(key);
+  return j >= 0 ? (j / full.length) * voice.duration : null;
+}
+
 // time (seconds from beat start) at which `anchor` is spoken, or null
-export function anchorTime(anchor, beat, voice) {
+export function anchorTime(anchor, beat, voice, lang = 'zh', meta) {
   if (anchor == null) return null;
   if (typeof anchor === 'number') return anchor;
+  if (lang === 'ko') return anchorTimeKo(anchor, beat, voice, meta);
   const words = voice.words || [];
   let joined = '';
   const owner = [];
@@ -62,13 +89,28 @@ export function splitCaption(text, voice, t0, max = CAP_MAX) {
   });
 }
 
+// 한국어 자막: 어절에서 줄을 나누고, 줄 경계를 글자 수 비율로 TTS 어절 시각에 맞춘다
+export function splitCaptionKo(text, voice, t0) {
+  const lines = wrapKo(text), d = voice.duration;
+  const ws = (voice.words || []).map((w) => ({ s: t0 + w.s, e: t0 + w.e, n: Math.max(1, bare(w.w).length) }));
+  const total = lines.reduce((n, l) => n + bare(l).length, 0) || 1, sum = ws.reduce((n, w) => n + w.n, 0);
+  let c = 0, wi = 0, acc = 0;
+  const out = lines.map((l, k) => {
+    const f0 = c / total; c += bare(l).length; const f1 = c / total, mine = [];
+    while (wi < ws.length && (k === lines.length - 1 || (acc + ws[wi].n / 2) / sum <= f1)) { mine.push(ws[wi]); acc += ws[wi].n; wi++; }
+    return { at: k === 0 ? t0 : mine.length ? mine[0].s : t0 + f0 * d, end: mine.length ? mine[mine.length - 1].e : t0 + f1 * d, text: l, words: mine };
+  });
+  out[out.length - 1].end = t0 + d;
+  return out;
+}
+
 // "intro": [{show, say, speak?}] → an opening scene that shows the whole problem and reads it segment by segment.
 // Idempotent: build.mjs expands before TTS (the intro beats need voices too), compile() again for direct callers.
 export function expandIntro(lesson) {
   if (!Array.isArray(lesson.intro) || !lesson.intro.length) return lesson;
-  const { intro, ...rest } = lesson;
+  const { intro, ...rest } = lesson, ko = langOf(lesson) === 'ko';
   const scene = {
-    title: '题目', short: '读题', problem: true,
+    title: ko ? '문제' : '题目', short: ko ? '문제 읽기' : '读题', problem: true,
     beats: intro.map((seg) => ({ say: seg.say, speak: seg.speak, pause: seg.pause, show: seg.show })),
   };
   return { ...rest, scenes: [scene, ...(lesson.scenes || [])] };
@@ -76,11 +118,13 @@ export function expandIntro(lesson) {
 
 export function compile(lesson, voices) {
   lesson = expandIntro(lesson);
+  const lang = langOf(lesson), meta = lesson.meta;
   const ops = [], captions = [], audio = [], scenes = [], warnings = [];
-  if (!lesson.scenes[0] || !lesson.scenes[0].problem) warnings.push('缺少读题开场：在 lesson.json 顶层加 "intro"（显示并朗读题目），见 lesson-schema.md');
+  if (!lesson.scenes[0] || !lesson.scenes[0].problem) warnings.push('문제 읽기가 없습니다: lesson.json 맨 위에 "intro"(문제를 보여 주고 읽기)를 넣으세요. lesson-schema.md 참고');
   let cur = 0.6, id = 0, bi = 0, lastWrite = null, writeFree = 0;
   const byId = {};
-  const lint = (s) => { const r = s != null && rawMath(s); if (r) warnings.push(`公式请用 $…$（KaTeX）写，不要用纯文本符号："${r}"`); };
+  const josa = (s) => { if (lang === 'ko' && s) for (const j of lintJosa(s)) warnings.push(`조사가 읽는 소리와 맞지 않습니다: "${j.found}" → "${j.want}" (${String(s).slice(0, 30)})`); };
+  const lint = (s) => { const r = s != null && rawMath(s); if (r) warnings.push(`수식은 $…$(KaTeX)로 쓰세요: "${r}"`); josa(s); };
   lesson.scenes.forEach((sc, si) => {
     const sAt = si === 0 ? 0.3 : cur;
     ops.push({ kind: 'scene', at: sAt, index: si });
@@ -107,14 +151,15 @@ export function compile(lesson, voices) {
       const v = voices[bi++];
       if (!v) throw new Error('missing TTS result for beat ' + bi);
       const t0 = cur, d = v.duration;
-      if (beat.say) captions.push(...splitCaption(captionText(beat.say), v, t0));
+      if (beat.say) captions.push(...(lang === 'ko' ? splitCaptionKo : splitCaption)(captionText(beat.say), v, t0));
+      if (lang === 'ko' && beat.say) { josa(beat.say); if (!beat.speak) for (const m of lintSay(beat.say)) warnings.push(`${m} (${beat.say.slice(0, 24)}…)`); }
       audio.push({ file: v.file, at: t0 });
       if (sc.problem) ops.push({ kind: 'read', target: segs[k], at: t0, dur: 0.25, out: t0 + d });
       const acts = beat.do || [];
       let end = t0 + d;
       acts.forEach((a, i) => {
-        let rel = anchorTime(a.at, beat, v);
-        if (a.at != null && rel == null) warnings.push(`锚点未找到："${a.at}"（${(beat.say || '').slice(0, 20)}…），已按顺序排布`);
+        let rel = anchorTime(a.at, beat, v, lang, meta);
+        if (a.at != null && rel == null) warnings.push(`앵커를 찾지 못했습니다: "${a.at}" (${(beat.say || '').slice(0, 20)}…). 순서대로 배치했습니다`);
         if (rel == null) rel = acts.length > 1 ? (i / acts.length) * d * 0.9 : 0;
         let at = t0 + rel + (a.delay || 0);
         let op;
@@ -143,12 +188,12 @@ export function compile(lesson, voices) {
           op = { kind: 'tip', text: a.tip, at, dur: 0.5, out: at + (a.hold || 4) };
         } else if (a.hide != null) {
           const target = byId[a.hide];
-          if (target) target.out = at; else warnings.push(`hide 目标不存在：${a.hide}`);
+          if (target) target.out = at; else warnings.push(`hide 대상이 없습니다: ${a.hide}`);
           return;
         } else if (a.clear) {
           op = { kind: 'clear', at: Math.max(at, writeFree) };
         } else {
-          warnings.push('无法识别的动作：' + JSON.stringify(a));
+          warnings.push('알 수 없는 동작입니다: ' + JSON.stringify(a));
           return;
         }
         if (a.id) byId[a.id] = op;
@@ -162,6 +207,7 @@ export function compile(lesson, voices) {
   ops.sort((a, b) => a.at - b.at);
   return {
     meta: lesson.meta || {},
+    lang,
     style: (lesson.meta && lesson.meta.style) || 'chalk',
     figure: lesson.figure || null,
     scenes, ops, captions, audio,

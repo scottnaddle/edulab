@@ -20,13 +20,16 @@
     const th = SV.themes[L.style];
     if (!th) throw new Error('unknown style ' + L.style);
     const root = opts.root || document.getElementById('stage');
-    root.className = `stage th-${L.style}${L.figure ? '' : ' nofig'}`;
+    const ko = L.lang !== 'zh';
+    root.className = `stage th-${L.style}${ko ? ' lang-ko' : ''}${L.figure ? '' : ' nofig'}`;
     root.innerHTML = SV.svgDefs +
       `<div class="back">${call(th.back, L)}</div>` +
       `<div class="surface">${call(th.surface, L)}<div class="fig"><svg></svg></div><div class="col"></div><div class="tipband"></div></div>` +
       `<div class="front">${call(th.front, L)}</div>` +
-      `<div class="cap"><span class="ct"><span class="bs"></span><span class="ov"></span></span></div><div class="nib"></div>`;
+      `<div class="cap"><span class="ct"><span class="bs"></span><span class="ov"></span></span><span class="warm"></span></div><div class="nib"></div>`;
     const $ = (s) => root.querySelector(s);
+    // 한글 웹폰트는 글자 묶음별로 늦게 내려오므로, 모든 자막 글자를 미리 그려 첫 프레임부터 맞는 글꼴이 나오게 한다
+    $('.warm').textContent = [...new Set(L.captions.map((c) => c.text).join(''))].join('');
     const col = $('.col'), figEl = $('.fig'), svg = $('.fig svg'), tipband = $('.tipband');
     const anim = []; // {el, at, dur, fx, out, len}
     const lines = {}; // id → {lw, ln, op}
@@ -58,7 +61,7 @@
         const b = document.createElement('div'); b.className = 'emph-box'; ln.lw.prepend(b);
         anim.push({ el: b, at: o.at, dur: o.dur, fx: 'box' });
       } else {
-        const s = document.createElement('div'); s.className = 'emph-stamp'; s.dataset.fx = 'stamp'; s.innerHTML = esc(o.text || '证毕').replace(/\n/g, '<br>');
+        const s = document.createElement('div'); s.className = 'emph-stamp'; s.dataset.fx = 'stamp'; s.innerHTML = esc(o.text || (ko ? '확인' : '证毕')).replace(/\n/g, '<br>');
         ln.lw.appendChild(s);
         anim.push({ el: s, at: o.at, dur: 0.35, fx: 'stamp' });
       }
@@ -116,7 +119,7 @@
           // the problem must stay on one page: shrink all its segments together instead of flipping
           const qs = [...page.el.querySelectorAll('.ln.problem')];
           for (let f = 0.86; page.el.scrollHeight > colH + 2 && f >= 0.66; f -= 0.04) qs.forEach((q) => (q.style.fontSize = f.toFixed(2) + 'em'));
-          if (page.el.scrollHeight > colH + 2 && !S.report.some((r) => r.id && r.id[0] === 'Q')) S.report.push({ type: 'overflow-y', id: o.id, text: '题目太长，一页放不下：精简 intro 的 show（去掉套话，条件用公式写）' });
+          if (page.el.scrollHeight > colH + 2 && !S.report.some((r) => r.id && r.id[0] === 'Q')) S.report.push({ type: 'overflow-y', id: o.id, text: '문제가 길어 한 화면에 들어가지 않습니다. intro 의 show 를 줄이세요(조건은 수식으로)' });
           continue;
         }
         if (page.el.scrollHeight > colH + 2 && page.n > 1) { lw.remove(); page.n--; newPage(o.at); page.el.appendChild(lw); page.n++; }
@@ -139,6 +142,7 @@
         a.len = 1.2 * Math.PI * (3 * (A + B) - Math.sqrt((3 * A + B) * (A + 3 * B)));
       }
     };
+    void root.offsetWidth; // lay out once so every font face in use has started loading
     S.ready = (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { layout(); S.laid = true; seek(0); });
     return S;
   }
@@ -198,7 +202,7 @@
     if (ci >= 0) {
       const c = L.captions[ci], w = c.words || [];
       let kp;
-      if (w.length) { let n = 0; for (const x of w) { if (t >= x.e) n += 1; else if (t > x.s) n += (t - x.s) / (x.e - x.s); } kp = n / w.length; }
+      if (w.length) { let n = 0, all = 0; for (const x of w) { const g = x.n || 1; all += g; if (t >= x.e) n += g; else if (t > x.s) n += (g * (t - x.s)) / (x.e - x.s); } kp = n / all; }
       else kp = clamp((t - c.at) / (c.end - c.at));
       S.cap.style.setProperty('--kp', kp);
     }

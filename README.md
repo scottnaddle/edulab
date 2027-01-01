@@ -1,6 +1,8 @@
 # edulab
 
-[简体中文](README.zh-CN.md) · **English**
+[한국어](README.ko.md) · [简体中文](README.zh-CN.md) · **English**
+
+> This is a Korean-localized fork of [wy51ai/edulab](https://github.com/wy51ai/edulab). The text below describes the original project; see [README.ko.md](README.ko.md) for what changed.
 
 A collection of education skills that turn academic problems into **interactive lesson web pages** and **narrated explainer videos**.
 

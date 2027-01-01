@@ -7,8 +7,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { synthAll, FFMPEG } from './tts.mjs';
-import { toSpeak } from './speak.mjs';
-import { compile, toSrt, expandIntro } from './compile.mjs';
+import { compile, toSrt, expandIntro, langOf, speechText } from './compile.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const STYLES = ['chalk', 'lab', 'whiteboard', 'notebook'];
@@ -26,15 +25,19 @@ export function parseArgs(argv) {
 
 export function makePage(timeline, { audio = 'audio.wav' } = {}) {
   const nm = (p) => pathToFileURL(path.join(ROOT, 'node_modules', p)).href;
-  const fonts = ['katex/dist/katex.min.css', 'lxgw-wenkai-webfont/style.css', '@fontsource/noto-serif-sc/400.css', '@fontsource/noto-serif-sc/600.css', '@fontsource/noto-sans-sc/400.css', '@fontsource/zcool-kuaile/400.css', '@fontsource/jetbrains-mono/400.css'];
+  const ko = timeline.lang !== 'zh';
+  const fonts = ['katex/dist/katex.min.css', '@fontsource/jetbrains-mono/400.css', ...(ko
+    ? ['@fontsource/gaegu/700.css', '@fontsource/jua/400.css', '@fontsource/noto-sans-kr/400.css', '@fontsource/noto-sans-kr/500.css', '@fontsource/noto-serif-kr/400.css', '@fontsource/noto-serif-kr/600.css']
+    : ['lxgw-wenkai-webfont/style.css', '@fontsource/noto-serif-sc/400.css', '@fontsource/noto-serif-sc/600.css', '@fontsource/noto-sans-sc/400.css', '@fontsource/zcool-kuaile/400.css'])];
   const eng = (f) => fs.readFileSync(path.join(ROOT, 'engine', f), 'utf8');
   const scripts = `<script src="${nm('katex/dist/katex.min.js')}"></script>\n` + ['core.js', 'figure.js', 'themes.js', 'player.js'].map((f) => `<script>\n${eng(f)}\n</script>`).join('\n');
   const data = JSON.stringify(timeline).replace(/</g, '\\u003c');
-  const title = (timeline.meta.title || '解题视频').replace(/[<&]/g, '');
+  const title = (timeline.meta.title || '문제 풀이 영상').replace(/[<&]/g, '');
   return eng('page.html')
     .replaceAll('{{TITLE}}', title)
+    .replaceAll('{{LANG}}', ko ? 'ko' : 'zh')
     .replace('{{FONT_LINKS}}', fonts.map((f) => `<link rel="stylesheet" href="${nm(f)}">`).join('\n'))
-    .replace('{{THEME_CSS}}', () => eng('themes.css'))
+    .replace('{{THEME_CSS}}', () => eng('themes.css') + eng('themes.ko.css'))
     .replace('{{SCRIPTS}}', () => scripts)
     .replace('{{AUDIO}}', audio ? `<audio id="audio" src="${audio}" preload="auto"></audio>` : '')
     .replace('{{DATA}}', () => data);
@@ -61,12 +64,13 @@ export async function build(lessonPath, opts = {}) {
   const lesson = expandIntro(JSON.parse(fs.readFileSync(lessonPath, 'utf8')));
   lesson.meta = lesson.meta || {};
   if (opts.style) lesson.meta.style = opts.style;
-  if (!STYLES.includes(lesson.meta.style || 'chalk')) throw new Error(`未知风格 ${lesson.meta.style}，可选：${STYLES.join(' / ')}`);
+  if (!STYLES.includes(lesson.meta.style || 'chalk')) throw new Error(`알 수 없는 스타일 ${lesson.meta.style}. 선택 가능: ${STYLES.join(' / ')}`);
   const outDir = path.resolve(opts.out || path.dirname(lessonPath));
   fs.mkdirSync(outDir, { recursive: true });
-  const beats = lesson.scenes.flatMap((s) => s.beats);
+  const beats = lesson.scenes.flatMap((s) => s.beats), lang = langOf(lesson);
   const rate = lesson.meta.speechRate; // doubao-style [-50,100] → speed multiplier for every engine
-  const res = synthAll(beats.map((b) => b.speak || toSpeak(b.say || '')), {
+  const res = synthAll(beats.map((b) => speechText(b, lang, lesson.meta)), {
+    lang,
     start: path.dirname(path.resolve(lessonPath)), cacheDir: path.join(outDir, 'build', 'tts'),
     engine: opts.tts || lesson.meta.tts, speed: rate ? 1 + rate / 100 : undefined, dry: !!opts.preview,
   });
@@ -89,5 +93,5 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (!args._[0]) { console.error('usage: node build.mjs <lesson.json> [--style s] [--out dir] [--tts engine] [--preview]'); process.exit(2); }
   build(args._[0], { style: args.style, out: args.out, tts: args.tts, preview: args.preview }).then(({ timeline, outDir }) => {
     console.log(JSON.stringify({ outDir, style: timeline.style, tts: timeline.tts, previewOnly: !!timeline.preview_only, duration: timeline.duration, captions: timeline.captions.length, warnings: timeline.warnings }, null, 1));
-  }).catch((e) => { console.error('构建失败：' + e.message); process.exit(1); });
+  }).catch((e) => { console.error('빌드 실패: ' + e.message); process.exit(1); });
 }

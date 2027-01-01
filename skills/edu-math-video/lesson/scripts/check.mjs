@@ -97,5 +97,5 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = parseArgs(process.argv.slice(2));
   const times = args.times ? String(args.times).split(',').map(Number) : undefined;
   check(path.resolve(args._[0]), { times }).then((r) => { console.log(JSON.stringify({ layout: r.report, warnings: r.warnings, sheets: r.sheets, frames: r.shots.length }, null, 1)); if (r.report.length) process.exitCode = 3; })
-    .catch((e) => { console.error('检查失败：' + e.message); process.exit(1); });
+    .catch((e) => { console.error('검사 실패: ' + e.message); process.exit(1); });
 }

@@ -31,12 +31,18 @@ import requests
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import pron  # noqa: E402
+try:
+    import pron  # noqa: E402
+except ImportError:  # pypinyin is only needed for Chinese lessons
+    pron = None
 
 SR = 48000
 ENGINES = ("glm", "doubao", "minimax", "edge", "say")
 KEYS = {"glm": "GLM_API_KEY", "doubao": "DOUBAO_API_KEY", "minimax": "MINIMAX_API_KEY"}
 GLM_VOICES = ("tongtong", "chuichui", "xiaochen", "jam", "kazi", "douji", "luodo")
+# 한국어: 중국어 전용인 glm·doubao 는 쓰지 않는다
+KO_ENGINES = ("minimax", "edge", "say")
+KO_VOICE = {"minimax": "Korean_CalmLady", "edge": "ko-KR-SunHiNeural", "say": "Yuna"}
 ENV_PREFIX = ("GLM_", "DOUBAO_", "MINIMAX_", "TTS_", "EDGE_", "SAY_", "VIDEO_")
 
 
@@ -86,8 +92,16 @@ def has_edge():
         return False
 
 
-def pick(env, want=None):
+def pick(env, want=None, lang="zh"):
     want = (want or env.get("TTS_ENGINE") or "auto").lower()
+    if lang == "ko":
+        if want != "auto" and want not in KO_ENGINES:
+            raise SystemExit(f"한국어 강의에서는 {want} 를 쓸 수 없습니다. {', '.join(KO_ENGINES)} 중에서 고르세요")
+        if want != "auto":
+            return want
+        if env.get(KEYS["minimax"]):
+            return "minimax"
+        return "edge" if has_edge() or not shutil.which("say") else "say"
     if want != "auto":
         if want not in ENGINES:
             raise SystemExit(f"TTS engine {want!r}: use auto, {', '.join(ENGINES)}")
@@ -197,9 +211,10 @@ def minimax_words(sub):
 
 # ---------------------------------------------------------------- engines
 class TTS:
-    def __init__(self, start, engine=None, speed=None, ff=None):
+    def __init__(self, start, engine=None, speed=None, ff=None, lang="zh"):
         self.env = load_env(start)
-        self.engine = pick(self.env, engine)
+        self.lang = lang
+        self.engine = pick(self.env, engine, lang)
         # True when nobody chose the engine: a fallback (edge / say) reached this way must be confirmed by the user
         self.auto = (engine or self.env.get("TTS_ENGINE") or "auto").lower() == "auto"
         self.speed = float(speed) if speed is not None else default_speed(self.engine, self.env)
@@ -212,11 +227,18 @@ class TTS:
             "edge": e.get("EDGE_VOICE", "zh-CN-XiaoxiaoNeural"),
             "say": e.get("SAY_VOICE", "Tingting"),
         }[self.engine]
+        if lang == "ko":
+            self.voice_name = e.get(self.engine.upper() + "_VOICE") or KO_VOICE[self.engine]
+            if self.voice_name.startswith(("Chinese", "zh-", "Tingting")):
+                print(f"note: {self.voice_name} 은 중국어 음성이라 {KO_VOICE[self.engine]} 로 바꿔 읽습니다", file=sys.stderr)
+                self.voice_name = KO_VOICE[self.engine]
         # also keys the clip cache, so each engine gets its own clips (GLM keeps the plain voice name: old caches stay valid)
         self.voice = {"glm": self.voice_name,
                       "doubao": f"doubao:{e.get('DOUBAO_RESOURCE_ID', 'seed-tts-2.0')}:{self.voice_name}",
                       "minimax": f"minimax:{e.get('MINIMAX_MODEL', 'speech-2.8-hd')}:{self.voice_name}",
                       }.get(self.engine, f"{self.engine}:{self.voice_name}")
+        if lang == "ko":
+            self.voice = "ko:" + self.voice
         self.sep = letter_sep(self.engine)
 
     def clip_name(self, text):
@@ -224,6 +246,8 @@ class TTS:
 
     def need_key(self):
         e = self.engine
+        if self.lang == "ko":
+            return self._need_ko()
         if e == "edge" and not has_edge():
             raise SystemExit("TTS engine edge: edge-tts is not installed. Ask the user, then `PY -m pip install --user edge-tts`")
         if e == "say" and not shutil.which("say"):
@@ -239,6 +263,20 @@ class TTS:
         if e == "glm" and self.voice_name not in GLM_VOICES:
             print(f"note: GLM_VOICE={self.voice_name!r} is not a system voice {GLM_VOICES}; OK only if it is a cloned voice id.",
                   file=sys.stderr)
+
+    def _need_ko(self):
+        e = self.engine
+        if e == "edge" and not has_edge():
+            raise SystemExit("edge-tts 가 없습니다. 사용자에게 물어본 뒤 `bash <skill>/scripts/setup_ko.sh` 를 실행하세요")
+        if e == "say" and not shutil.which("say"):
+            raise SystemExit("say 는 macOS 에서만 쓸 수 있습니다. edge 나 minimax 를 고르세요")
+        if e == "minimax" and not self.env.get(KEYS[e]):
+            raise SystemExit("MINIMAX_API_KEY 가 없습니다. `bash <skill>/scripts/init_env.sh <WS> minimax` 를 실행하고, "
+                             "사용자가 <WS>/.env 에 직접 채울 때까지 기다리세요. 키를 지어내거나 출력하지 마세요")
+        if e == "say" and self.auto:
+            raise SystemExit("쓸 수 있는 음성이 macOS 기본 음성(say)뿐입니다. 기계음이 두드러지므로 사용자에게 먼저 물어보세요: "
+                             "1) edge-tts 설치(무료, 권장) 2) MiniMax 키 입력 3) say 그대로 사용(lesson.json 의 meta.tts 에 \"say\")")
+        print(f"note: 음성 = {e} ({self.voice_name})", file=sys.stderr)
 
     def _to_wav(self, data, ext, out):
         """Any audio bytes -> 48 kHz mono wav without metadata (atomic: a crash never leaves a half clip in the cache)."""
@@ -282,13 +320,14 @@ class TTS:
         host = self.env.get("MINIMAX_API_HOST", "https://api.minimax.cn").rstrip("/")
         # ASCII parentheses are MiniMax markup (inline pinyin / IPA, (laughs) ...): f(x) must not become a phoneme
         text = text.replace("(", "（").replace(")", "）")
+        boost = {"language_boost": "Korean"} if self.lang == "ko" else {}
         r = requests.post(f"{host}/v1/t2a_v2",
                           headers={"Authorization": f"Bearer {self.env['MINIMAX_API_KEY']}", "Content-Type": "application/json"},
                           json={"model": self.env.get("MINIMAX_MODEL", "speech-2.8-hd"), "text": text, "stream": False,
                                 "voice_setting": {"voice_id": self.voice_name, "speed": max(0.5, min(2.0, self.speed)),
                                                   "vol": 1, "pitch": 0},
                                 "audio_setting": {"sample_rate": 32000, "bitrate": 128000, "format": "mp3", "channel": 1},
-                                "subtitle_enable": True, "subtitle_type": "word", "output_format": "hex"},
+                                "subtitle_enable": True, "subtitle_type": "word", "output_format": "hex", **boost},
                           timeout=120)
         if r.status_code != 200:
             raise (Fatal if r.status_code in (400, 401, 403) else RuntimeError)(f"minimax HTTP {r.status_code}: {r.text[:300]}")
@@ -304,6 +343,8 @@ class TTS:
     def _edge(self, text):
         import asyncio
         import edge_tts
+        if self.lang == "ko":
+            return self._edge_words(text)
         fd, tmp = tempfile.mkstemp(suffix=".mp3")
         os.close(fd)
         try:
@@ -311,6 +352,25 @@ class TTS:
             return open(tmp, "rb").read(), "mp3", None
         finally:
             os.remove(tmp)
+
+    def _edge_words(self, text):
+        """edge-tts 는 어절별 시각도 준다: 판서와 자막을 말에 정확히 맞추는 데 쓴다."""
+        import asyncio
+        import edge_tts
+
+        async def run():
+            audio, words = [], []
+            com = edge_tts.Communicate(text, self.voice_name, rate=f"{round((self.speed - 1) * 100):+d}%", boundary="WordBoundary")
+            async for c in com.stream():
+                if c["type"] == "audio":
+                    audio.append(c["data"])
+                elif c["type"] == "WordBoundary":
+                    words.append({"w": c["text"], "s": round(c["offset"] / 1e7, 3), "e": round((c["offset"] + c["duration"]) / 1e7, 3)})
+            return b"".join(audio), words
+        data, words = asyncio.run(run())
+        if not data:
+            raise RuntimeError("edge-tts returned no audio")
+        return data, "mp3", words
 
     def _say(self, text):
         fd, tmp = tempfile.mkstemp(suffix=".aiff")
@@ -352,11 +412,17 @@ class TTS:
 
 # ---------------------------------------------------------------- CLI
 def batch(jobs):
-    t = TTS(jobs["start"], jobs.get("engine"), jobs.get("speed"), jobs.get("ffmpeg"))
+    ko = jobs.get("lang") == "ko"
+    if not ko and pron is None:
+        raise SystemExit("중국어 강의에는 pypinyin 이 필요합니다: PY -m pip install pypinyin")
+    t = TTS(jobs["start"], jobs.get("engine"), jobs.get("speed"), jobs.get("ffmpeg"), "ko" if ko else "zh")
     cache = jobs["cache"]
     os.makedirs(cache, exist_ok=True)
     clips, issues = [], []
     for i, src in enumerate(jobs["texts"]):
+        if ko:  # 읽기 변환과 조사 검사는 lesson/scripts/speak-ko.mjs 가 이미 했다
+            clips.append({"text": src, "file": os.path.join(cache, t.clip_name(src))})
+            continue
         text, _ = pron.to_tts(src, t.sep)
         issues += [{"line": i, "char": c, "kind": k, "guess": g, "readings": rs, "context": ctx}
                    for c, k, g, rs, ctx in pron.lint(src)]
@@ -379,9 +445,9 @@ def batch(jobs):
     return {"engine": t.engine, "voice": t.voice, "speed": t.speed, "clips": clips, "pron": issues}
 
 
-def info(start, want=None):
+def info(start, want=None, lang="ko"):
     env = load_env(start)
-    t = TTS(start, want, ff="ffmpeg")
+    t = TTS(start, want, ff="ffmpeg", lang=lang)
     keys = "  ".join(f"{k}={'set' if env.get(k) else '-'}" for k in KEYS.values())
     src = "--tts" if want else ("TTS_ENGINE default" if env.get("TTS_ENGINE", "auto").lower() != "auto" else "auto")
     tpl = env.get("VIDEO_TEMPLATE") or "- (not saved)"
@@ -395,9 +461,10 @@ if __name__ == "__main__":
         json.dump(res, sys.stdout, ensure_ascii=False)
     elif len(sys.argv) >= 2 and sys.argv[1] in ("info", "check"):
         want = sys.argv[sys.argv.index("--tts") + 1] if "--tts" in sys.argv else None
-        print(info(os.getcwd(), want))
+        lang = sys.argv[sys.argv.index("--lang") + 1] if "--lang" in sys.argv else "ko"
+        print(info(os.getcwd(), want, lang))
         if sys.argv[1] == "check":
-            t = TTS(os.getcwd(), want, ff="ffmpeg")
+            t = TTS(os.getcwd(), want, ff="ffmpeg", lang=lang)
             t.need_key()  # SystemExit(1) with the message when not ready
             print(f"READY: {t.engine} ({t.voice_name}) can be used. Continue with step 1.")
     else:

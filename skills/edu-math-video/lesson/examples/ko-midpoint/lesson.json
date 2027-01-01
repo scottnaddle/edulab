@@ -1,0 +1,50 @@
+{
+  "meta": {
+    "title": "삼각형의 두 변의 중점을 이은 선분",
+    "grade": "중2", "topic": "도형의 닮음",
+    "style": "whiteboard",
+    "tts": "edge",
+    "problem": "삼각형 ABC에서 점 M, N은 각각 변 AB, AC의 중점이고 BC = 6 cm이다. 선분 MN의 길이를 구하시오.",
+    "answer": "3 cm"
+  },
+  "intro": [
+    { "show": "그림의 $\\triangle ABC$에서 점 $M$, $N$은 각각 변 $AB$, $AC$의 중점이다.", "say": "그림의 삼각형 ABC에서 점 M, N은 각각 변 AB, AC의 중점입니다." },
+    { "show": "$BC=6\\,\\mathrm{cm}$일 때, 선분 $MN$의 길이를 구하시오.", "say": "BC가 6cm일 때, 선분 MN의 길이를 구해 봅시다." }
+  ],
+  "figure": {
+    "type": "plane2d",
+    "points": { "A": [1.2, 3.2], "B": [0, 0], "C": [4, 0] },
+    "edges": [["A", "B"], ["B", "C"], ["C", "A"]],
+    "extra": [{ "name": "M", "mid": ["A", "B"] }, { "name": "N", "mid": ["A", "C"] }]
+  },
+  "scenes": [
+    {
+      "title": "생각 열기", "short": "닮음 찾기",
+      "goal": "닮은 두 삼각형 찾기",
+      "beats": [
+        { "say": "먼저 두 중점 M과 N을 선분으로 이어 보겠습니다.",
+          "do": [{ "fig": "seg", "a": "M", "b": "N", "role": "key", "at": "선분으로" }] },
+        { "say": "중점이므로 AB는 AM의 2배이고, AC도 AN의 2배입니다.",
+          "do": [{ "write": "$AB:AM=2:1$", "at": "AB는" }, { "write": "$AC:AN=2:1$", "at": "AC도" }] },
+        { "say": "게다가 각 A는 두 삼각형이 함께 가지고 있는 각입니다.",
+          "do": [{ "fig": "angle", "v": "A", "a": "B", "b": "C", "role": "aux", "at": "각 A" }, { "write": "$\\angle A$는 공통", "at": "함께" },
+                 { "tip": "**중점이 두 개** 보이면 닮음을 떠올리자!", "at": "두 삼각형", "hold": 5 }] },
+        { "say": "두 변의 길이의 비가 같고 그 끼인각이 같으니, 두 삼각형은 닮음입니다.",
+          "do": [{ "fig": "poly", "pts": ["A", "M", "N"], "role": "tri", "at": "두 삼각형은" }, { "write": "$\\triangle ABC\\backsim\\triangle AMN$ (SAS 닮음)", "at": "두 삼각형은" }, { "emph": "last" }] }
+      ]
+    },
+    {
+      "title": "풀이", "short": "길이 구하기",
+      "goal": "선분 $MN$의 길이 구하기",
+      "beats": [
+        { "say": "닮음비가 2:1이므로, BC와 MN의 길이의 비도 2:1입니다.",
+          "do": [{ "write": "$BC:MN=2:1$", "at": "BC와" }] },
+        { "say": "따라서 MN은 BC의 절반, 즉 3cm입니다.",
+          "do": [{ "write": "$MN=\\dfrac{1}{2}BC=\\dfrac{1}{2}\\times 6$", "at": "MN은" }, { "write": "따라서 !!$MN=3\\,\\mathrm{cm}$!!", "at": "3cm" }, { "emph": "last", "text": "정답\n3 cm" }] },
+        { "say": "두 중점을 이은 선분은 나머지 한 변과 평행하고, 길이는 그 절반이라는 점을 꼭 기억하세요.",
+          "do": [{ "fig": "par", "a": "M", "b": "N", "at": "평행하고" }, { "fig": "par", "a": "B", "b": "C", "role": "aux", "at": "평행하고" },
+                 { "tip": "중점을 이으면 **평행**, 길이는 **절반**", "at": "평행하고", "hold": 6 }] }
+      ]
+    }
+  ]
+}

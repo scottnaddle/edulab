@@ -6,7 +6,7 @@
 
   SV.themes = {
     chalk: {
-      name: '粉笔黑板',
+      name: '칠판',
       emph: 'ellipse',
       back: '',
       front: `<div class="tray"></div><div class="stick" style="left:120px;width:62px;background:linear-gradient(#fff,#e6e3d6)"></div><div class="stick" style="left:196px;width:44px;background:linear-gradient(#fff3a6,#f0d75a)"></div><div class="stick" style="left:252px;width:30px;background:linear-gradient(#ffc6d3,#f08aa4)"></div><div class="eraser"></div>`,
@@ -15,7 +15,7 @@
         roles: { edge: { c: '#efeee6', w: 2.6 }, given: { c: '#efeee6', w: 2, o: 0.8 }, aux: { c: '#94d6ff', w: 3 }, key: { c: '#ffe36e', w: 5 }, axis: { c: '#cfd8cf', w: 2 }, tri: { f: '#ffe36e', o: 0.13 }, plane: { f: '#94d6ff', o: 0.15 }, plane2: { f: '#ffa3b8', o: 0.14 } } },
     },
     lab: {
-      name: '几何实验室',
+      name: '기하 랩',
       emph: 'box',
       back: '',
       front: (L) => `<div class="rail">${L.scenes.map((s, i) => `${i ? '<div class="link"></div>' : ''}<div class="node" data-scene="${i}"><i>${i + 1}</i>${SV.u.esc(s.short || s.title)}</div>`).join('')}</div><div class="hud"><b>PART <span data-part>1</span> / ${L.scenes.length}</b><br><span data-clock>00:00.0</span></div>`,
@@ -24,7 +24,7 @@
         roles: { edge: { c: '#a9b3c2', w: 2 }, given: { c: '#a9b3c2', w: 1.5, o: 0.7 }, aux: { c: '#58c4dd', w: 3, glow: 1 }, key: { c: '#ffd166', w: 4.5, glow: 1 }, axis: { c: '#7d8696', w: 1.8 }, tri: { f: '#ffd166', o: 0.12 }, plane: { f: '#58c4dd', o: 0.2 }, plane2: { f: '#ff7b72', o: 0.16 }, face: { f: '#a9b3c2', o: 0.05 } } },
     },
     whiteboard: {
-      name: '白板马克笔',
+      name: '화이트보드',
       emph: 'ellipse',
       back: `<div class="wbf"><i class="cc tl"></i><i class="cc tr"></i><i class="cc bl"></i><i class="cc br"></i></div>`,
       front: `<div class="tray"><div class="lip"></div><i class="end l"></i><i class="end r"></i><div class="pen" style="left:70px;--c:#1f3a93;--r:-1deg"></div><div class="pen" style="left:250px;--c:#e03131;--r:1.5deg"></div><div class="pen" style="left:420px;--c:#1b8a3a;--r:-.5deg"></div><div class="eraser"></div></div>`,
@@ -34,7 +34,7 @@
         roles: { edge: { c: '#1f3a93', w: 3 }, given: { c: '#1f3a93', w: 2.2, o: 0.7 }, aux: { c: '#1b8a3a', w: 3.4 }, key: { c: '#e03131', w: 5.5 }, axis: { c: '#5c6a95', w: 2 }, tri: { f: '#ffd43b', o: 0.28 }, plane: { f: '#1b8a3a', o: 0.12 }, plane2: { f: '#e03131', o: 0.1 } } },
     },
     notebook: {
-      name: '方格本',
+      name: '모눈노트',
       emph: 'stamp',
       back: `<div class="holes"></div><div class="margin"></div><div class="tape"></div>`,
       front: OWL,

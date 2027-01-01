@@ -15,7 +15,7 @@ export async function openStage(browser, outDir, { scale = 1.5 } = {}) {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.goto(pathToFileURL(path.join(outDir, 'preview.html')).href + '?mode=render', { waitUntil: 'load' });
   await page.evaluate(() => SV.state().ready);
-  if (errors.length) throw new Error('页面错误：' + errors.join(' | '));
+  if (errors.length) throw new Error('페이지 오류: ' + errors.join(' | '));
   const seek = (t) => page.evaluate((t) => SV.seek(t), t);
   // the first capture after load can show stale compositor tiles (a second copy of the board at the bottom):
   // take one throwaway screenshot so every real frame is clean

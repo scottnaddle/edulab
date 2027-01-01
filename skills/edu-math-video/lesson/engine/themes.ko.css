@@ -1,0 +1,36 @@
+/* 한국어 강의용 글꼴과 줄바꿈. themes.css 다음에 읽히며 .lang-ko 일 때만 적용된다.
+   글꼴은 모두 OFL: Gaegu(손글씨), Jua(제목·도장), Noto Sans KR, Noto Serif KR */
+.stage.lang-ko{word-break:keep-all;overflow-wrap:break-word}
+.stage.lang-ko .page,.stage.lang-ko .tip{line-break:strict}
+
+.lang-ko.th-chalk .col{font-family:"Gaegu",sans-serif;font-weight:700;font-size:39px;line-height:1.5}
+.lang-ko.th-chalk .ln.title{font-size:42px}
+.lang-ko.th-chalk .ln.note{font-size:32px}
+.lang-ko.th-chalk .tip,.lang-ko.th-chalk .viewtag,.lang-ko.th-chalk .corner{font-family:"Gaegu",sans-serif;font-weight:700}
+.lang-ko.th-chalk .tip,.lang-ko.th-chalk .viewtag{font-size:30px;line-height:1.3}
+.lang-ko.th-chalk .corner{font-size:26px}
+
+.lang-ko.th-lab .col{font-family:"Noto Serif KR",serif;font-size:25px}
+.lang-ko.th-lab .ln.title{font-size:28px}
+.lang-ko.th-lab .ln.note,.lang-ko.th-lab .tip,.lang-ko.th-lab .viewtag,.lang-ko.th-lab .rail{font-family:"Noto Sans KR",sans-serif}
+
+.lang-ko.th-whiteboard .col{font-family:"Gaegu",sans-serif;font-size:39px;line-height:1.5}
+.lang-ko.th-whiteboard .ln.title{font-size:41px}
+.lang-ko.th-whiteboard .ln.title .tg{font-family:"Jua",sans-serif;font-size:24px}
+.lang-ko.th-whiteboard .ln.note{font-size:31px}
+.lang-ko.th-whiteboard .tip,.lang-ko.th-whiteboard .viewtag{font-family:"Gaegu",sans-serif;font-weight:700}
+.lang-ko.th-whiteboard .tip{font-size:28px;line-height:1.25}
+
+.lang-ko.th-notebook .col{font-family:"Gaegu",sans-serif;font-weight:700;font-size:39px;line-height:1.55}
+.lang-ko.th-notebook .ln.title{font-family:"Jua",sans-serif;font-weight:400;font-size:32px}
+.lang-ko.th-notebook .ln.note{font-size:31px}
+.lang-ko.th-notebook .emph-stamp,.lang-ko.th-notebook .tip,.lang-ko.th-notebook .viewtag{font-family:"Jua",sans-serif}
+.lang-ko.th-notebook .tip{font-size:21px}
+
+/* Gaegu 는 같은 크기에서 글자가 작다: 한글을 키우고 수식은 그만큼 줄여 높이를 맞춘다 */
+.lang-ko:is(.th-chalk,.th-whiteboard,.th-notebook) :is(.ln,.tip,.viewtag) :is(.katex,.m){font-size:.84em}
+.lang-ko.th-notebook :is(.ln.title,.tip,.viewtag) :is(.katex,.m){font-size:1em}
+
+/* 자막은 손글씨보다 읽기 쉬운 고딕으로 통일한다 */
+.stage.lang-ko .cap{font-family:"Noto Sans KR",sans-serif;font-weight:500;font-size:23px;letter-spacing:-.01em}
+.stage .cap .warm{position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}

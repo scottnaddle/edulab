@@ -36,7 +36,7 @@ test('compile: scene title, anchored ops, sequential writes, duration', () => {
   assert.equal(emph.target, writes[writes.length - 1].id);
   assert.deepEqual(tl.ops.find((o) => o.kind === 'cam').face, ['B', 'C', 'C1', 'B1']);
   assert.ok(tl.duration > tl.captions[1].end);
-  assert.deepEqual(tl.warnings.filter((w) => !w.includes('读题')), []);
+  assert.deepEqual(tl.warnings.filter((w) => !w.includes('문제 읽기')), []);
 });
 
 test('captions and srt', () => {

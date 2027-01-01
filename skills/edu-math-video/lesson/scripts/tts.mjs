@@ -15,20 +15,21 @@ export const FFMPEG = process.env.FFMPEG
   || [ROOT, ...upwards(process.cwd())].map((d) => path.join(d, 'node_modules', 'ffmpeg-static', 'ffmpeg')).find((f) => fs.existsSync(f))
   || 'ffmpeg';
 
-// python with requests + pypinyin (PY env var wins; macOS: /usr/bin/python3 usually has them)
-export function python() {
-  for (const c of [process.env.PY, '/usr/bin/python3', 'python3', 'python'].filter(Boolean)) {
-    try { execFileSync(c, ['-c', 'import requests, pypinyin'], { stdio: 'ignore' }); return c; } catch {}
+// PY > the skill's own lesson/.venv (scripts/setup_ko.sh) > system python. Chinese lessons also need pypinyin
+export function python(lang = 'zh') {
+  const need = lang === 'ko' ? 'import requests' : 'import requests, pypinyin';
+  for (const c of [process.env.PY, path.join(ROOT, '.venv', 'bin', 'python'), path.join(ROOT, '.venv', 'Scripts', 'python.exe'), '/usr/bin/python3', 'python3', 'python'].filter(Boolean)) {
+    try { execFileSync(c, ['-c', need], { stdio: 'ignore' }); return c; } catch {}
   }
-  throw new Error('找不到装了 requests + pypinyin 的 python：python3 -m pip install --user requests pypinyin（或设置 PY=...）');
+  throw new Error(`필요한 파이썬 패키지가 없습니다(${need}). bash scripts/setup_ko.sh 를 실행하거나 PY=... 로 파이썬을 지정하세요`);
 }
 
 // texts → {engine, voice, clips:[{file, duration, words}], pron:[...]}; dry = estimated durations, no API calls
-export function synthAll(texts, { start, cacheDir, engine, speed, dry = false }) {
+export function synthAll(texts, { start, cacheDir, engine, speed, lang = 'zh', dry = false }) {
   const jobs = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-tts-')), 'jobs.json');
-  fs.writeFileSync(jobs, JSON.stringify({ start, cache: cacheDir, texts, engine, speed, dry, ffmpeg: FFMPEG }));
-  const r = spawnSync(python(), [SHARED_TTS, 'batch', jobs], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 26 });
+  fs.writeFileSync(jobs, JSON.stringify({ start, cache: cacheDir, texts, engine, speed, lang, dry, ffmpeg: FFMPEG }));
+  const r = spawnSync(python(lang), [SHARED_TTS, 'batch', jobs], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 26 });
   fs.rmSync(path.dirname(jobs), { recursive: true, force: true });
-  if (r.status !== 0) throw new Error(`TTS 失败（shared/tts.py 退出码 ${r.status}），见上方输出`);
+  if (r.status !== 0) throw new Error(`음성 생성 실패(shared/tts.py 종료 코드 ${r.status}). 위 출력을 확인하세요`);
   return JSON.parse(r.stdout);
 }

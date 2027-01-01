@@ -37,9 +37,10 @@
   function tex(str) {
     const katex = G.katex || SV._katex;
     // a formula keeps the punctuation right after it ("$x$，") so a wrapped line never starts with "，"
-    const parts = String(str).split(/(\$[^$]+\$[，。、；：！？,.;:?）)」』]*|\{[^{}]+\})/g);
+    // 수식 바로 뒤의 조사("$AB$는")도 함께 묶어 줄이 바뀌어도 떨어지지 않게 한다
+    const parts = String(str).split(/(\$[^$]+\$[가-힣，。、；：！？,.;:?）)」』]*|\{[^{}]+\})/g);
     return parts.map((part) => {
-      const m = /^(\$[^$]+\$)([，。、；：！？,.;:?）)」』]+)$/.exec(part);
+      const m = /^(\$[^$]+\$)([가-힣，。、；：！？,.;:?）)」』]+)$/.exec(part);
       if (m) return `<span class="nb">${tex(m[1])}${esc(m[2])}</span>`;
       if (/^\$[^$]+\$$/.test(part)) {
         const src = part.slice(1, -1);

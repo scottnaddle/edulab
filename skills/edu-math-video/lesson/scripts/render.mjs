@@ -32,14 +32,14 @@ async function renderRange(browser, outDir, f0, f1, fps, scale, file, onFrame) {
 
 export async function render(outDir, { fps = 30, workers = Math.min(4, Math.max(1, os.cpus().length >> 1)), scale = 1.5, from = 0, to } = {}) {
   const tl = JSON.parse(fs.readFileSync(path.join(outDir, 'timeline.json'), 'utf8'));
-  if (tl.preview_only) throw new Error('这是 --preview 构建（没有配音）：先去掉 --preview 重新构建，再渲染');
+  if (tl.preview_only) throw new Error('--preview 로 만든 결과라 음성이 없습니다. --preview 없이 다시 빌드한 뒤 렌더링하세요');
   const end = Math.min(to ?? tl.duration, tl.duration);
   const F0 = Math.floor(from * fps), F1 = Math.ceil(end * fps), N = F1 - F0;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-video-'));
   const browser = await launch();
   let done = 0;
   const t0 = Date.now();
-  const tick = () => { done++; if (done % 30 === 0 || done === N) process.stderr.write(`\r渲染 ${done}/${N} 帧 (${((done / N) * 100).toFixed(0)}%)  ${((Date.now() - t0) / 1000).toFixed(0)}s`); };
+  const tick = () => { done++; if (done % 30 === 0 || done === N) process.stderr.write(`\r렌더링 ${done}/${N} 프레임 (${((done / N) * 100).toFixed(0)}%)  ${((Date.now() - t0) / 1000).toFixed(0)}s`); };
   try {
     const per = Math.ceil(N / workers), segs = [];
     await Promise.all(Array.from({ length: workers }, (_, i) => {
@@ -72,5 +72,5 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const a = parseArgs(process.argv.slice(2));
   render(path.resolve(a._[0]), { fps: a.fps ? +a.fps : undefined, workers: a.workers ? +a.workers : undefined, scale: a.scale ? +a.scale : undefined, from: a.from ? +a.from : 0, to: a.to ? +a.to : undefined })
     .then((r) => console.log(JSON.stringify(r)))
-    .catch((e) => { console.error('渲染失败：' + e.message); process.exit(1); });
+    .catch((e) => { console.error('렌더링 실패: ' + e.message); process.exit(1); });
 }

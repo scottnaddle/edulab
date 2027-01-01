@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="{{LANG}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{TITLE}}</title>
 {{FONT_LINKS}}
 <style>
@@ -25,8 +25,8 @@ body:not(.pv) #bigplay{display:none}
 </style></head>
 <body>
 <div class="shell"><h1 class="ctrl" style="display:block">{{TITLE}}</h1>
-<div id="vp"><div id="stage" class="stage"></div><button id="bigplay" aria-label="播放">▶</button></div>
-<div class="ctrl"><button id="play" aria-label="播放/暂停">▶</button><div id="bar"><div class="fill"></div><div class="knob"></div></div><span id="tm"></span><select id="style" aria-label="风格"></select></div>
+<div id="vp"><div id="stage" class="stage"></div><button id="bigplay" aria-label="재생">▶</button></div>
+<div class="ctrl"><button id="play" aria-label="재생/일시정지">▶</button><div id="bar"><div class="fill"></div><div class="knob"></div></div><span id="tm"></span><select id="style" aria-label="스타일"></select></div>
 {{AUDIO}}
 </div>
 {{SCRIPTS}}
